@@ -53,11 +53,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 腾磁盘
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
-                      /usr/local/share/boost /usr/share/swift || true
-          df -h /
+      - name: 磁盘
+        run: df -h /
 
       - name: 取 liuqin-linux-kit（固定提交）
         run: |
@@ -67,7 +64,8 @@ jobs:
           git fetch --depth 1 origin "${{ inputs.kit_commit }}"
           git checkout -q FETCH_HEAD
           git rev-parse HEAD | tee "$RUNNER_TEMP/kit-commit"
-          mkdir -p /mnt/kitsrc/out /mnt/kitsrc/sources
+          sudo mkdir -p /mnt/kitsrc/out /mnt/kitsrc/sources
+          sudo chown -R "$(id -u):$(id -g)" /mnt/kitsrc
           ln -sfn /mnt/kitsrc/out out
           ln -sfn /mnt/kitsrc/sources sources
 
