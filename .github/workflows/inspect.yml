@@ -29,6 +29,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq device-tree-compiler cpio python3 gzip
 
+      - name: rootfs 里的固件路径
+        run: |
+          set -euxo pipefail
+          cat dist/*.part-* | tar -tzf - 2>/dev/null | grep -E 'firmware/(ath11k|regulatory|novatek|qcom/sm8475)' | head -40 || true
+          echo "--- 顶层 regulatory ---"
+          cat dist/*.part-* | tar -tzf - 2>/dev/null | grep -E 'firmware/regulatory' | head -5 || true
+          echo "--- bd_m81 ---"
+          cat dist/*.part-* | tar -tzf - 2>/dev/null | grep -i 'bd_m81\|wlan' | head -10 || true
+
       - name: boot.img 解剖
         run: |
           set -euxo pipefail
