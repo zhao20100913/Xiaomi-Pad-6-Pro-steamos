@@ -6,17 +6,17 @@
 
 ## 0. 下载
 
-从 Actions 产物（或 Release）取：
+从 [Release v0.2.0-kit](https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/tag/v0.2.0-kit) 取：
 
 ```
 boot-steamos-kit.img
 boot-steamos-kit.img.sha256
-steamos-liuqin-rootfs.tar.gz.part-00 … -NN
+steamos-liuqin-rootfs.tar.gz.part-00.part … -02.part
 steamos-liuqin-rootfs.tar.gz.sha256
 parts.sha256
 ```
 
-校验：`sha256sum -c boot-steamos-kit.img.sha256`。
+校验：`sha256sum -c boot-steamos-kit.img.sha256`（分卷用 `sha256sum -c parts.sha256`，清单里是相对文件名）。
 
 ## 1. 平板 Ubuntu 里换根
 

@@ -1,31 +1,38 @@
-# 状态与风险（2026-12-05）
+# 状态与风险（2026-12-05 更新）
 
-## 已验证
+## 已跑通（GitHub Actions 实测）
 
 | 项 | 证据 |
 | --- | --- |
-| Steam Frame 镜像是 arm64、A/B-less 布局（esp/efi-A/rootfs-A/var-A/home），rootfs-A 为 btrfs 5 GiB | 本地解析 GPT + 上游 `fetch-frame.sh` 同源流程 |
-| 内核 7.3.6 的板级补丁、DTB、native-bootargs 取自 liuqin-linux-kit 固定提交 | `kit_commit` 输入 |
-| boot.img 头部模板 = 上游 v0.6.0 boot.img（v2，page 4096，kernel gz，dtb 224672 B） | 本地解出头部核对 |
-| ABL DTB 生成链（bootargs 覆盖层 → 身份覆盖层 → 1781 个 sink 符号）在本机用小 DTB 跑通 | `kit/make-dtb.sh` 输出 1781 symbols、sink phandle |
-| 上游 v0.6.0 DTB 已经是同一套 sink 方案（1781 个符号全指向 `liuqin-abl-overlay-sink`） | 反编译比对 |
+| 整条流水线 | run [47506757723](https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/actions/runs/47506757723) 成功：kernel + image 两个 job |
+| 内核 | `7.3.6-liuqin-fedora-g6456425f8a7d`，kit 补丁 100 个，531 个 `.ko` |
+| 内核来源 | liuqin-linux-kit `4142bd5`（Devbox/Nix，`--target kernel/modules`） |
+| 用户态 | SteamOS 0.3.0 `VARIANT_ID=vr`，BUILD_ID `20260922.6152327`，树 9.8 GiB |
+| rootfs 分卷 | tar.gz 5,013,326,408 B → 2 000 000 000 + 2 000 000 000 + 1 013 326 408 B |
+| boot.img | 50,712,576 B；kit `Image` + 自建 ABL DTB + 50 MiB 固件 initramfs |
+| ABL DTB | 234,970 B；导出 1781 个 sink 符号；`/chosen/bootargs` 为 kit native 参数；带 msm-id/board-id/miboard-id |
+| Release | [v0.2.0-kit](https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/tag/v0.2.0-kit) |
 
-## 未验证（真机为零）
+上面这些是构建事实；**设备上的启动还没验证**。
 
-- 整条 CI 流水线尚未在 GitHub Actions 上跑过（等仓库）。
-- 内核 7.3.6 + SteamOS 用户态能否冷启动：未验证。
+## 未验证
+
+- 冷启动：ABL 是否接受我们合成的 DTB、内核 7.3.6 能否带起 SteamOS 用户态。
 - 显示（msm/DPU + nt36532 面板）、Wi-Fi（WCN6855）、蓝牙、音频（WCD938x + ADSP）、
-  触控、充电、指纹：未验证；只保证固件与模块在树里。
-- gamescope / Plasma 会话在 Adreno 730 上能否起：未验证。
+  触控、充电、指纹：只保证模块与固件在树里，没有真机日志。
+- gamescope / Plasma 会话在 Adreno 730 上能否起。
 - x86 游戏：Frame 镜像没有 FEX/box64/Proton，**当前跑不了**。
-- kit 的安装器/Rec 不能直接装这套 rootfs（rootfs 契约、UFS 存储保护、boot 绑定都不匹配），
-  所以走 `device/stage-steamos.sh` 的两步安装。
 
-## 风险与处置
+## 已知限制
 
-| 风险 | 处置 |
+| 限制 | 说明 |
 | --- | --- |
-| ABL 拒绝我们合成的 DTB | 保留上游 v0.6.0 `boot.img` 作为回退（`fastboot flash boot_a` 即可）；kit 的 `ABL_DTB02_IDS=1` 模式需要原厂 dtb-02，作为下一步 |
-| initramfs 太大超过 boot 分区 | 上限 192 MiB；`make-initramfs.sh` 会打印体积，超了先裁固件 |
-| 首次进桌面黑屏 | 默认 `debug_boot=1` 停 multi-user，用 TTY/SSH 看 `dmesg`、`systemctl --failed` |
-| 格式化 linux_home 丢 Ubuntu /home | 安装前备份；`stage-steamos.sh --rollback` 可逆分区名 |
+| 安装路径 | 不是 kit 安装器/Rec 的 rootfs 契约（UFS 存储保护、boot 绑定都不匹配），走 `device/stage-steamos.sh` 两步安装 |
+| 只读根 | SteamOS 原本 btrfs 只读 + A/B，这里铺成 ext4 可写单根；`steamos-update` 等已 mask |
+| 分区名 | boot 里的 init 按 `PARTNAME=linux_root` 找根，stage 脚本负责改名 |
+| Release 资产名 | 分卷带双后缀 `.part-00.part`；`parts.sha256` 里是相对名，stage 脚本按名下载 |
+
+## 回退
+
+- 刷回上游 v0.6.0 `boot.img`（`fastboot flash boot_a`）。
+- 平板上 `sudo bash device/stage-steamos.sh --rollback` 把 `linux_root`/`linux_home` 名字换回。

@@ -13,6 +13,13 @@
 | boot 头部模板 | 同上 v0.6.0 `boot.img` | 地址字段已在 liuqin 真机验证 |
 | ABL DTB | kit DTB + `kit/make-dtb.sh` | /chosen/bootargs、msm-id/board-id、1781 个 sink 符号 |
 
+## 当前产物
+
+- Release：[v0.2.0-kit](https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/tag/v0.2.0-kit)
+  （`boot-steamos-kit.img` + 3 个 rootfs 分卷 + sha256）
+- 构建记录：run [47506757723](https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/actions/runs/47506757723)
+  （内核 `7.3.6-liuqin-fedora-g6456425f8a7d`，531 个模块；rootfs 5.01 GB）
+
 ## 流水线
 
 `.github/workflows/steamos-kit.yml` 手动触发，两个 job 串行：
