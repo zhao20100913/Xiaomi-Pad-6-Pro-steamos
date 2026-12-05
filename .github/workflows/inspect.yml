@@ -44,6 +44,15 @@ jobs:
           cat dist/*.part-* | tar -tzf - 2>/dev/null | grep -E '\./(usr|opt)/(bin/steam|lib/steam|share/steam|lib/steamos|share/gamescope|bin/gamescope)' | head -60 || true
           echo "--- steam 二进制架构 ---"
           cat dist/*.part-* | tar -xzf - -O ./usr/bin/steam 2>/dev/null | head -c 200 | strings | head -5 || true
+          echo "--- usr/lib/steam 顶层 ---"
+          cat dist/*.part-* | tar -tzf - 2>/dev/null | grep -E '^\./usr/lib/steam/[^/]+$' | head -30 || true
+          echo "--- steam 客户端 ELF ---"
+          cat dist/*.part-* | tar -xzf - -O ./usr/lib/steam/steam 2>/dev/null > /tmp/steam.bin || true
+          ls -l /tmp/steam.bin
+          file /tmp/steam.bin || true
+          readelf -d /tmp/steam.bin 2>/dev/null | grep NEEDED | head -20 || true
+          echo "--- lib/steam 大小 ---"
+          cat dist/*.part-* | tar -tzvf - 2>/dev/null | grep -E '^\./usr/lib/steam/' | awk '{s+=$3} END {printf "%.1f MiB\n", s/1048576}' || true
 
       - name: boot.img 解剖
         run: |
