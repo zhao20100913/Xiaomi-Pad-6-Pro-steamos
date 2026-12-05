@@ -1,0 +1,84 @@
+name: inspect
+
+# 只读检查某次 steamos-kit 的 boot.img：头部、DTB（bootargs/身份/符号）、initramfs 内容。
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "steamos-kit 运行 id（产物名 steamos-kit）"
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: steamos-kit
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist
+
+      - name: 安装工具
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler cpio python3 gzip
+
+      - name: boot.img 解剖
+        run: |
+          set -euxo pipefail
+          ls -l dist
+          sha256sum dist/boot-steamos-kit.img
+          cat dist/boot-steamos-kit.img.sha256
+          python3 - <<'PY'
+          import gzip, io, struct, subprocess, sys
+          from pathlib import Path
+          data = Path('dist/boot-steamos-kit.img').read_bytes()
+          print('size', len(data))
+          assert data[:8] == b'ANDROID!', 'bad magic'
+          u = lambda o: struct.unpack_from('<I', data, o)[0]
+          page, ver = u(36), u(40)
+          ks, rs, ss, dtbo, dtb = u(8), u(16), u(24), u(1632), u(1648)
+          print(f'page={page} header=v{ver} kernel={ks} ramdisk={rs} second={ss} dtbo={dtbo} dtb={dtb}')
+          off = page
+          for size in (ks, rs, ss, dtbo, dtb):
+              if size and size != dtb:
+                  pass
+              off += (size + page - 1) // page * page
+          dtb_off = page + sum((s + page - 1) // page * page for s in (ks, rs, ss, dtbo))
+          kernel = data[page:page + ks]
+          ram = data[page + ((ks + page - 1)//page*page):][:rs]
+          blob = data[dtb_off:dtb_off + dtb]
+          print('kernel magic', kernel[:2].hex(), 'gzip?', kernel[:2] == b'\x1f\x8b')
+          print('ramdisk magic', ram[:4].hex())
+          print('dtb magic', blob[:4].hex(), 'size', len(blob))
+          Path('/tmp/liuqin.dtb').write_bytes(blob)
+          Path('/tmp/ramdisk.gz').write_bytes(ram)
+          Path('/tmp/kernel.gz').write_bytes(kernel)
+          print('kernel release hint:', b'liuqin' in kernel)
+          PY
+          dtc -I dtb -O dts -o /tmp/liuqin.dts /tmp/liuqin.dtb 2>/dev/null
+          grep -m1 -o 'bootargs = "[^"]*"' /tmp/liuqin.dts | cut -c1-400
+          grep -m2 -o 'qcom,msm-id = <[^>]*>' /tmp/liuqin.dts
+          grep -m1 -o 'qcom,board-id = <[^>]*>' /tmp/liuqin.dts
+          grep -m1 -o 'xiaomi,miboard-id = <[^>]*>' /tmp/liuqin.dts
+          python3 - <<'PY'
+          import re
+          s = open('/tmp/liuqin.dts').read()
+          i = s.find('__symbols__ {')
+          seg = s[i:s.find('\t};', i)] if i >= 0 else ''
+          print('__symbols__ entries:', seg.count('='))
+          print('sink node:', 'liuqin-abl-overlay-sink' in s)
+          print('simple-framebuffer:', 'simple-framebuffer' in s)
+          PY
+          gzip -dc /tmp/ramdisk.gz > /tmp/ramdisk.cpio
+          cpio -it < /tmp/ramdisk.cpio > /tmp/ramdisk.list 2>/dev/null || true
+          head -5 /tmp/ramdisk.list
+          grep -c '^lib/firmware/' /tmp/ramdisk.list || true
+          grep -m5 'qcom/sm8475\|novatek\|ath11k' /tmp/ramdisk.list || true
+          grep -m2 '^init$' /tmp/ramdisk.list || true
