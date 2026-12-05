@@ -72,6 +72,9 @@ jobs:
           run-id: ${{ inputs.kernel_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: 固件（上游 v0.6.0 底包）
+        run: bash scripts/fetch-runtime.sh
+
       - name: 内核模块（modules.tar）
         run: |
           set -euxo pipefail
@@ -88,9 +91,6 @@ jobs:
           [ -d "$WORK/liuqin/modules/$kver" ]
           echo "模块内核: $kver"
 
-      - name: 固件（上游 v0.6.0 底包）
-        run: bash scripts/fetch-runtime.sh
-
       - name: Arch Linux ARM 基础系统 + 软件包
         run: sudo -E bash arch/bootstrap.sh
 
@@ -102,12 +102,16 @@ jobs:
       - name: 注入 liuqin 模块与固件
         run: |
           set -euxo pipefail
-          TREE="$WORK/tree"
-          mkdir -p "$TREE/usr/lib/modules" "$TREE/lib/firmware"
-          rsync -aHA --numeric-ids "$WORK/liuqin/modules/." "$TREE/usr/lib/modules/"
-          rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/lib/firmware/"
-          find "$TREE/usr/lib/modules" -maxdepth 1 -mindepth 1 -type d | wc -l
-          ls "$TREE/lib/firmware/qcom/sm8475/liuqin" | head -3
+          sudo -E bash -c 'set -euo pipefail
+            TREE="$WORK/tree"
+            rm -rf "$TREE/usr/lib/modules"
+            mkdir -p "$TREE/usr/lib/modules" "$TREE/lib/firmware"
+            rsync -aHA --numeric-ids "$WORK/liuqin/modules/." "$TREE/usr/lib/modules/"
+            rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/lib/firmware/"
+            ls -1 "$TREE/usr/lib/modules" > /tmp/mods.list
+            cat /tmp/mods.list
+            ls -1 "$TREE/lib/firmware/qcom/sm8475/liuqin" > /tmp/fw.list
+            head -3 /tmp/fw.list'
 
       - name: 配置
         run: sudo -E bash arch/configure.sh
