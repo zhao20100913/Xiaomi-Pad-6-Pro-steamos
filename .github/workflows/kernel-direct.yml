@@ -53,7 +53,7 @@ jobs:
           while read -r p; do
             [ -n "$p" ] || continue
             echo "== $p"
-            git -C linux apply --whitespace=nowarn "kit-src/$p"
+            git -C linux apply --whitespace=nowarn "$PWD/kit-src/$p"
             n=$((n+1))
           done < "$RUNNER_TEMP/patches.txt"
           echo "applied $n patches"
