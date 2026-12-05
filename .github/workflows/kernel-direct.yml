@@ -64,13 +64,15 @@ jobs:
           set -euxo pipefail
           cp kit-src/build/kernel/configs/linux-7.3-preserve.config linux/.config
           cat kit-src/build/kernel/configs/custom-zram.config >> linux/.config || true
+          # 补丁是直接 apply 的，LOCALVERSION_AUTO 会给内核名加 -dirty；固定成干净版本号
+          linux/scripts/config --file linux/.config -d LOCALVERSION_AUTO
           make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           grep -E "CONFIG_LOCALVERSION=|CONFIG_LOCALVERSION_AUTO" linux/.config
 
       - name: 编译内核 / DTB / 模块
         run: |
           set -euxo pipefail
-          make -C linux -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image dtbs
+          make -C linux -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image dtbs modules
           make -C linux -j"$(nproc)" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             INSTALL_MOD_PATH="$PWD/modroot" modules_install
 
