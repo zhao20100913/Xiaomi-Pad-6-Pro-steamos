@@ -60,7 +60,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq rsync btrfs-progs xz-utils bzip2 python3 cpio gzip curl \
             dpkg file device-tree-compiler
-          df -h /
+          df -h / /mnt || true
           sudo mkdir -p "$WORK" "$OUT" "$KERNEL_DIR"
           sudo chown -R "$(id -u):$(id -g)" /mnt/steamos-work
 

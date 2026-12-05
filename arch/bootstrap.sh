@@ -38,6 +38,7 @@ cleanup() {
   for m in dev/pts dev proc sys run; do
     mountpoint -q "$ROOT/$m" && umount -l "$ROOT/$m" 2>/dev/null || true
   done
+  mountpoint -q "$ROOT" && umount -l "$ROOT" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -45,6 +46,9 @@ for m in dev dev/pts proc sys run; do
   mkdir -p "$ROOT/$m"
   mount --bind "/$m" "$ROOT/$m"
 done
+# libalpm 的 CheckSpace 要在 chroot 的挂载表里看到 / 本身，否则报
+# "could not determine cachedir mount point" 并误判磁盘不足。
+mount --bind "$ROOT" "$ROOT"
 cp -f /etc/resolv.conf "$ROOT/etc/resolv.conf"
 
 printf 'Server = %s\n' "$MIRROR" > "$ROOT/etc/pacman.d/mirrorlist"
