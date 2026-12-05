@@ -49,7 +49,10 @@ done
 # libalpm 的 CheckSpace 要在 chroot 的挂载表里看到 / 本身，否则报
 # "could not determine cachedir mount point" 并误判磁盘不足。
 mount --bind "$ROOT" "$ROOT"
-cp -f /etc/resolv.conf "$ROOT/etc/resolv.conf"
+# runner 上的 /etc/resolv.conf 常是 systemd-resolved 的符号链接，直接 cp 进 chroot
+# 会拿到坏链接；写一份确定的 DNS 配置。
+rm -f "$ROOT/etc/resolv.conf"
+printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\nnameserver 223.5.5.5\n' > "$ROOT/etc/resolv.conf"
 
 printf 'Server = %s\n' "$MIRROR" > "$ROOT/etc/pacman.d/mirrorlist"
 
@@ -59,7 +62,7 @@ export LC_ALL=C
 pacman-key --init
 pacman-key --populate archlinuxarm
 pacman -Sy --noconfirm --needed archlinuxarm-keyring
-pacman -Su --noconfirm
+pacman -Su --noconfirm --overwrite='/etc/pacman.d/*'
 CHROOT
 
 log "安装软件包（$(wc -l < arch/packages.txt) 个）"
