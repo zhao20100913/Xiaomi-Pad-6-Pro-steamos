@@ -10,6 +10,10 @@ on:
       tag:
         description: "Release 标签，如 v0.2.0-kit"
         required: true
+      artifact:
+        description: "产物名（steamos-kit 或 arch-steam）"
+        required: false
+        default: "steamos-kit"
 
 permissions:
   contents: write
@@ -23,7 +27,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: steamos-kit
+          name: ${{ inputs.artifact }}
           run-id: ${{ inputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: dist
@@ -37,6 +41,6 @@ jobs:
         run: |
           set -euo pipefail
           gh release create "${{ inputs.tag }}" --repo "${{ github.repository }}" dist/* \
-            --title "SteamOS liuqin ${{ inputs.tag }}" \
+            --title "liuqin ${{ inputs.tag }}" \
             --notes "liuqin-linux-kit 内核 7.3.6 + Steam Frame ARM64 用户态。安装见 docs/install.md；风险见 docs/status.md。" \
             || gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" dist/* --clobber
