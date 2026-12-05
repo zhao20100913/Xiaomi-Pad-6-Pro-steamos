@@ -1,0 +1,40 @@
+name: publish
+
+# 把某次 steamos-kit 运行的产物发成 Release（不重新构建）。
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "steamos-kit 运行 id（产物名 steamos-kit）"
+        required: true
+      tag:
+        description: "Release 标签，如 v0.2.0-kit"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: steamos-kit
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: dist
+
+      - name: 清单
+        run: ls -l dist && sha256sum dist/* > dist/SHA256SUMS-upload.txt
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ inputs.tag }}" dist/* \
+            --title "SteamOS liuqin ${{ inputs.tag }}" \
+            --notes "liuqin-linux-kit 内核 7.3.6 + Steam Frame ARM64 用户态。安装见 docs/install.md；风险见 docs/status.md。" \
+            || gh release upload "${{ inputs.tag }}" dist/* --clobber
