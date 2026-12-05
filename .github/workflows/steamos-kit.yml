@@ -161,12 +161,14 @@ jobs:
       - name: 换成 kit 的内核模块
         run: |
           set -euxo pipefail
-          ls -l "$KERNEL_DIR"
+          ls -l "$KERNEL_DIR" "$KERNEL_DIR/modules"
           rm -rf "$WORK/liuqin/modules"
           install -d "$WORK/liuqin/modules"
-          rsync -a "$KERNEL_DIR/modules/" "$WORK/liuqin/modules/"
-          kver=$(ls "$WORK/liuqin/modules" | head -1)
-          [ -n "$kver" ] || { echo "kit 模块目录为空"; exit 1; }
+          # kit 的模块产物是 modules.tar，成员形如 usr/lib/modules/<release>/…
+          tar -tf "$KERNEL_DIR/modules/modules.tar" | head -3
+          tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=2
+          kver=$(cat "$KERNEL_DIR/modules/kernel.release")
+          [ -d "$WORK/liuqin/modules/$kver" ] || { echo "模块目录与 kernel.release 不一致: $kver"; ls -l "$WORK/liuqin/modules"; exit 1; }
           echo "模块内核: $kver"
           find "$WORK/liuqin/modules" -name '*.ko*' | wc -l
 

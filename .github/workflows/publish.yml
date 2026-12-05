@@ -19,6 +19,8 @@ jobs:
   publish:
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: steamos-kit
@@ -34,7 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "${{ inputs.tag }}" dist/* \
+          gh release create "${{ inputs.tag }}" --repo "${{ github.repository }}" dist/* \
             --title "SteamOS liuqin ${{ inputs.tag }}" \
             --notes "liuqin-linux-kit 内核 7.3.6 + Steam Frame ARM64 用户态。安装见 docs/install.md；风险见 docs/status.md。" \
-            || gh release upload "${{ inputs.tag }}" dist/* --clobber
+            || gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" dist/* --clobber
