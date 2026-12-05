@@ -33,13 +33,18 @@ EOF
 echo liuqin > "$ROOT/etc/hostname"
 ln -sfn /usr/share/zoneinfo/Asia/Shanghai "$ROOT/etc/localtime"
 
+# 哈希里有 $6$...，直接塞进未加引号的 heredoc 会被展开；先落到 rootfs 里的临时文件。
+openssl passwd -6 -salt liuqin steamos > "$ROOT/root/.pw.hash"
+chmod 600 "$ROOT/root/.pw.hash"
 chroot "$ROOT" /bin/bash -euo pipefail <<'CHROOT'
 set -e
 # 用户：steamos / steamos，wheel + sudo
 if ! getent passwd 1000 >/dev/null; then
   useradd -m -u 1000 -G wheel,video,render,input,audio -s /bin/bash -c "SteamOS" steamos
 fi
-echo 'steamos:steamos' | chpasswd
+# 直接写 shadow 哈希：chroot 里 pam_chauthtok 经常拿不到用户
+usermod -p "$(cat /root/.pw.hash)" steamos
+rm -f /root/.pw.hash
 echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
 chmod 440 /etc/sudoers.d/10-wheel
 # 服务：网络与 SSH 要能起来
