@@ -49,6 +49,10 @@ done
 # libalpm 的 CheckSpace 要在 chroot 的挂载表里看到 / 本身，否则报
 # "could not determine cachedir mount point" 并误判磁盘不足。
 mount --bind "$ROOT" "$ROOT"
+# 还要有 /etc/mtab，否则报 "could not open file: /etc/mtab" 再退一次。
+ln -sfn /proc/mounts "$ROOT/etc/mtab"
+# 双保险：容器/命名空间里的空间检查不可靠，直接关掉 CheckSpace。
+sed -i 's/^CheckSpace/#CheckSpace/' "$ROOT/etc/pacman.conf"
 # runner 上的 /etc/resolv.conf 常是 systemd-resolved 的符号链接，直接 cp 进 chroot
 # 会拿到坏链接；写一份确定的 DNS 配置。
 rm -f "$ROOT/etc/resolv.conf"
