@@ -1,0 +1,87 @@
+#!/bin/busybox sh
+# kit/init —— liuqin + SteamOS 的最小 initramfs init。
+#
+# 与上游 yzddmr6 的 init 不同：不做 Ubuntu 专属契约验收（GNOME guard、snap、
+# power-keyd、gdm3…），SteamOS 树永远满足不了那些检查。这里只做三件事：
+#   1. 等 linux_root 出现（PARTNAME 优先，LABEL=LIUQIN_ROOT 兜底）；
+#   2. 挂载它，确认里面有 init；
+#   3. switch_root。
+#
+# 内核与 DTB 来自 liuqin-linux-kit（Linux 7.3.6 + 板级适配）；固件已打进
+# initramfs（GPU/WLAN/BT/触控/DSP），因为 kit 的内核把这些驱动编进内核，
+# 探测发生在 switch_root 之前。
+set -u
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+BB=/bin/busybox
+
+$BB mount -t proc proc /proc 2>/dev/null || true
+$BB mount -t sysfs sysfs /sys 2>/dev/null || true
+$BB mount -t devtmpfs devtmpfs /dev 2>/dev/null || $BB mount -t tmpfs tmpfs /dev
+for d in /dev/pts /dev/shm /run /tmp /newroot /lib/firmware /sys/kernel/debug; do
+  $BB mkdir -p $d
+done
+$BB mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+say() { echo "[liuqin-steamos] $*"; }
+
+find_root_dev() {
+  for u in /sys/class/block/*/uevent; do
+    [ -f "$u" ] || continue
+    if $BB grep -qx 'PARTNAME=linux_root' "$u" 2>/dev/null; then
+      n=$($BB basename "$($BB dirname "$u")")
+      echo "/dev/$n"
+      return 0
+    fi
+  done
+  for d in /dev/mmcblk*p* /dev/sd*[0-9]* /dev/nvme*p*; do
+    [ -b "$d" ] || continue
+    if $BB blkid "$d" 2>/dev/null | $BB grep -q 'LABEL="LIUQIN_ROOT"'; then
+      echo "$d"; return 0
+    fi
+  done
+  return 1
+}
+
+say "linux 7.3.6 (liuqin kit) · SteamOS rootfs"
+$BB dmesg -n 7 2>/dev/null || true
+
+DEV=""
+i=0
+while [ $i -lt 40 ]; do
+  if DEV=$(find_root_dev); then break; fi
+  sleep 1; i=$((i+1))
+done
+
+if [ -z "$DEV" ]; then
+  say "找不到 linux_root 分区（PARTNAME/LABEL 都不匹配）；30 秒后进 shell"
+  sleep 30
+  exec /bin/sh
+fi
+say "root 分区: $DEV"
+
+MOUNTED=0
+i=0
+while [ $i -lt 10 ]; do
+  if $BB mount -t ext4 -o rw,noatime "$DEV" /newroot 2>/dev/null; then MOUNTED=1; break; fi
+  if $BB mount -o rw,noatime "$DEV" /newroot 2>/dev/null; then MOUNTED=1; break; fi
+  i=$((i+1)); sleep 1
+done
+
+if [ "$MOUNTED" != 1 ]; then
+  say "挂载失败，进 shell（可手动 mount 后 exit）"
+  exec /bin/sh
+fi
+
+if [ ! -x /newroot/sbin/init ] && [ ! -x /newroot/usr/lib/systemd/systemd ]; then
+  say "rootfs 里没有 init；进 shell"
+  exec /bin/sh
+fi
+
+if [ -f /newroot/etc/hostname ]; then
+  say "rootfs hostname: $($BB cat /newroot/etc/hostname)"
+fi
+
+say "switch_root → /sbin/init"
+$BB umount /proc /sys 2>/dev/null || true
+exec $BB switch_root /newroot /sbin/init
