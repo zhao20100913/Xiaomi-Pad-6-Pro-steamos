@@ -13,15 +13,16 @@ PART_BYTES="${PART_BYTES:-2000000000}"   # 与上游 1,992,294,400 B 同量级
 [[ -d "$TREE/usr" ]] || die "没有 $TREE"
 mkdir -p "$OUT"
 
-rm -f "$OUT"/steamos-liuqin-rootfs.tar.gz*
+rm -f "$OUT"/${ROOTFS_PREFIX:-steamos-liuqin-rootfs}.tar.gz*
 log "打包（gzip -1，保留 xattr/ACL/硬链接/属主）"
 tar -C "$TREE" --xattrs --xattrs-exclude='btrfs.*' --acls --numeric-owner -cf - . \
-  | gzip -1 > "$OUT/steamos-liuqin-rootfs.tar.gz"
+  | gzip -1 > "$OUT/${ROOTFS_PREFIX:-steamos-liuqin-rootfs}.tar.gz"
 
-SIZE="$(stat -c %s "$OUT/steamos-liuqin-rootfs.tar.gz")"
+NAME=${ROOTFS_PREFIX:-steamos-liuqin-rootfs}
+SIZE="$(stat -c %s "$OUT/$NAME.tar.gz")"
 log "tar.gz 大小: $SIZE B"
 split -b "$PART_BYTES" -d -a 2 --additional-suffix=.part \
-  "$OUT/steamos-liuqin-rootfs.tar.gz" "$OUT/steamos-liuqin-rootfs.tar.gz.part-"
-( cd "$OUT" && sha256sum steamos-liuqin-rootfs.tar.gz > steamos-liuqin-rootfs.tar.gz.sha256 && cat steamos-liuqin-rootfs.tar.gz.sha256 )
-rm -f "$OUT/steamos-liuqin-rootfs.tar.gz"
-log "分卷:"; ls -l "$OUT"/steamos-liuqin-rootfs.tar.gz.part-*
+  "$OUT/$NAME.tar.gz" "$OUT/$NAME.tar.gz.part-"
+( cd "$OUT" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256" && cat "$NAME.tar.gz.sha256" )
+rm -f "$OUT/$NAME.tar.gz"
+log "分卷:"; ls -l "$OUT"/"$NAME".tar.gz.part-*

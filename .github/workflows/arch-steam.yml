@@ -1,0 +1,157 @@
+name: arch-steam
+
+# Arch Linux ARM + KDE Plasma + gamescope + Valve arm64 Steam 客户端，
+# 内核/DTB/模块仍然用 liuqin-linux-kit 的 7.3.6。
+#
+# 软件包清单 = kit 的 build/rootfs/archlinuxarm-plasma.json 去掉 kit 本地包，
+# 再补 gamescope/sudo/NetworkManager 等（arch/packages.txt）。
+on:
+  workflow_dispatch:
+    inputs:
+      frame_url:
+        description: "Steam Frame 恢复镜像（取 Valve 的 arm64 Steam 客户端）"
+        required: false
+        default: "https://steamdeck-images.steamos.cloud/recovery/steamframe-oobe-repair-20260922.5153644-0.3.0.img.bz2"
+      kernel_run:
+        description: "复用某次运行的 kernel-out（留空则本次现编内核）"
+        required: false
+        default: ""
+      enable_ssh:
+        description: "启用 SSH（1=开）"
+        required: false
+        default: "1"
+      debug_boot:
+        description: "首启停在 multi-user.target（1=调试）"
+        required: false
+        default: "1"
+      release_tag:
+        description: "非空则发布为 Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: arch-steam-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WORK: /mnt/steamos-work
+  OUT: /mnt/steamos-work/out
+  KERNEL_DIR: /mnt/steamos-work/kernel
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    env:
+      FRAME_URL: ${{ inputs.frame_url }}
+      ENABLE_SSH: ${{ inputs.enable_ssh }}
+      DEBUG_BOOT: ${{ inputs.debug_boot }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境与磁盘
+        run: |
+          set -euxo pipefail
+          [ "$(uname -m)" = aarch64 ] || { echo "需要 arm64 runner"; exit 1; }
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rsync btrfs-progs xz-utils bzip2 python3 cpio gzip curl \
+            dpkg file device-tree-compiler
+          df -h /
+          sudo mkdir -p "$WORK" "$OUT" "$KERNEL_DIR"
+          sudo chown -R "$(id -u):$(id -g)" /mnt/steamos-work
+
+      - name: 取内核产物
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-out
+          path: /mnt/steamos-work/kernel
+          run-id: ${{ inputs.kernel_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 内核模块（modules.tar）
+        run: |
+          set -euxo pipefail
+          ls -l "$KERNEL_DIR" "$KERNEL_DIR/modules"
+          rm -rf "$WORK/liuqin/modules"; install -d "$WORK/liuqin/modules"
+          if [ -f "$KERNEL_DIR/modules/modules.tar" ]; then
+            tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=3
+            kver=$(cat "$KERNEL_DIR/modules/kernel.release")
+          else
+            # kernel-direct 的产物是 modules/<kver>/ 目录
+            rsync -a "$KERNEL_DIR/modules/" "$WORK/liuqin/modules/"
+            kver=$(find "$WORK/liuqin/modules" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | head -1)
+          fi
+          [ -d "$WORK/liuqin/modules/$kver" ]
+          echo "模块内核: $kver"
+
+      - name: 固件（上游 v0.6.0 底包）
+        run: bash scripts/fetch-runtime.sh
+
+      - name: Arch Linux ARM 基础系统 + 软件包
+        run: sudo -E bash arch/bootstrap.sh
+
+      - name: Valve Steam 客户端（从 Frame 镜像嫁接）
+        run: |
+          bash scripts/fetch-frame.sh
+          sudo -E bash arch/steam-lift.sh
+
+      - name: 注入 liuqin 模块与固件
+        run: |
+          set -euxo pipefail
+          TREE="$WORK/tree"
+          mkdir -p "$TREE/usr/lib/modules" "$TREE/lib/firmware"
+          rsync -aHA --numeric-ids "$WORK/liuqin/modules/." "$TREE/usr/lib/modules/"
+          rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/lib/firmware/"
+          find "$TREE/usr/lib/modules" -maxdepth 1 -mindepth 1 -type d | wc -l
+          ls "$TREE/lib/firmware/qcom/sm8475/liuqin" | head -3
+
+      - name: 配置
+        run: sudo -E bash arch/configure.sh
+
+      - name: ABL DTB 与 boot.img
+        run: |
+          bash kit/make-dtb.sh
+          bash kit/make-initramfs.sh
+          bash kit/make-boot-img.sh
+
+      - name: 打包
+        env:
+          ROOTFS_PREFIX: arch-steam-liuqin-rootfs
+        run: sudo -E bash scripts/pack-rootfs.sh && sudo chown -R "$(id -u):$(id -g)" "$OUT"
+
+      - name: 产物清单
+        run: |
+          set -euxo pipefail
+          ( cd "$OUT" && sha256sum *.part-* > parts.sha256 && cat *.sha256 > SHA256SUMS )
+          ls -l "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-steam
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: |
+            /mnt/steamos-work/out/boot-steamos-kit.img
+            /mnt/steamos-work/out/boot-steamos-kit.img.sha256
+            /mnt/steamos-work/out/*.part-*
+            /mnt/steamos-work/out/*.sha256
+
+      - name: 发布 Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ inputs.release_tag }}" \
+            "$OUT/boot-steamos-kit.img" "$OUT/boot-steamos-kit.img.sha256" \
+            "$OUT"/*.part-* "$OUT"/*.sha256 \
+            --title "Arch + Steam liuqin ${{ inputs.release_tag }}" \
+            --notes "Arch Linux ARM + Plasma + gamescope + Valve arm64 Steam 客户端，kit 7.3.6 内核。" \
+            || gh release upload "${{ inputs.release_tag }}" \
+                 "$OUT/boot-steamos-kit.img" "$OUT/boot-steamos-kit.img.sha256" \
+                 "$OUT"/*.part-* "$OUT"/*.sha256 --clobber
