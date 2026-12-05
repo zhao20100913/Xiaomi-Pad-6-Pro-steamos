@@ -44,7 +44,7 @@ Actions → **steamos-kit** → Run workflow：
 
 ## 怎么装
 
-见 [docs/install.md](docs/install.md)：先用上游 v0.6.0 装好 Ubuntu 双系统，再在 Ubuntu 里
+见 [docs/install.md](docs/install.md)；首启排查按 [docs/first-boot.md](docs/first-boot.md)：先用上游 v0.6.0 装好 Ubuntu 双系统，再在 Ubuntu 里
 `device/stage-steamos.sh` 把 SteamOS 铺到大分区并互换分区名，最后 PC 上
 `fastboot flash boot_a boot-steamos-kit.img`。
 
