@@ -39,7 +39,10 @@ chmod 600 "$ROOT/root/.pw.hash"
 chroot "$ROOT" /bin/bash -euo pipefail <<'CHROOT'
 set -e
 # 用户：steamos / steamos，wheel + sudo
-if ! getent passwd 1000 >/dev/null; then
+# ALARM 的 rootfs 自带 UID 1000 的 alarm 用户，先清掉再用 1000
+if id alarm >/dev/null 2>&1; then userdel -r alarm >/dev/null 2>&1 || userdel alarm >/dev/null 2>&1 || true; fi
+for g in wheel video render input audio; do groupadd -f "$g" 2>/dev/null || true; done
+if ! id steamos >/dev/null 2>&1; then
   useradd -m -u 1000 -G wheel,video,render,input,audio -s /bin/bash -c "SteamOS" steamos
 fi
 # 直接写 shadow 哈希：chroot 里 pam_chauthtok 经常拿不到用户
