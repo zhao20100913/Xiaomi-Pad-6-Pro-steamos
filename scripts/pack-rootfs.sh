@@ -22,6 +22,6 @@ SIZE="$(stat -c %s "$OUT/steamos-liuqin-rootfs.tar.gz")"
 log "tar.gz 大小: $SIZE B"
 split -b "$PART_BYTES" -d -a 2 --additional-suffix=.part \
   "$OUT/steamos-liuqin-rootfs.tar.gz" "$OUT/steamos-liuqin-rootfs.tar.gz.part-"
-sha256sum "$OUT/steamos-liuqin-rootfs.tar.gz" | tee "$OUT/steamos-liuqin-rootfs.tar.gz.sha256"
+( cd "$OUT" && sha256sum steamos-liuqin-rootfs.tar.gz > steamos-liuqin-rootfs.tar.gz.sha256 && cat steamos-liuqin-rootfs.tar.gz.sha256 )
 rm -f "$OUT/steamos-liuqin-rootfs.tar.gz"
 log "分卷:"; ls -l "$OUT"/steamos-liuqin-rootfs.tar.gz.part-*

@@ -203,8 +203,9 @@ jobs:
         run: |
           set -euxo pipefail
           ls -l "$OUT"
-          sha256sum "$OUT"/*.part-* > "$OUT/parts.sha256"
-          cat "$OUT"/*.sha256 > "$OUT/SHA256SUMS"
+          # 分卷清单必须是相对文件名，平板上的 stage 脚本按名字拼 Release URL
+          ( cd "$OUT" && sha256sum *.part-* > parts.sha256 && cat *.sha256 > SHA256SUMS )
+          cat "$OUT/parts.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
