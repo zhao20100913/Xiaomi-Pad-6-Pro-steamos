@@ -103,7 +103,8 @@ jobs:
           install -m 0644 "$kdir/kernel/arch/arm64/boot/Image" "$RUNNER_TEMP/kernel-out/Image"
           install -m 0644 "$kdir/kernel/arch/arm64/boot/dts/qcom/sm8475-xiaomi-liuqin.dtb" "$RUNNER_TEMP/kernel-out/liuqin.dtb"
           cp -a "$mdir/modules/." "$RUNNER_TEMP/kernel-out/modules/"
-          ls "$RUNNER_TEMP/kernel-out/modules" | head -1 > "$RUNNER_TEMP/kernel-out/kernel.release"
+          ls -1 "$RUNNER_TEMP/kernel-out/modules" > "$RUNNER_TEMP/modules.list"
+          head -1 "$RUNNER_TEMP/modules.list" > "$RUNNER_TEMP/kernel-out/kernel.release"
           cat "$RUNNER_TEMP/kernel-out/kernel.release"
           ls -l "$RUNNER_TEMP/kernel-out"
           du -sh "$RUNNER_TEMP/kernel-out"
@@ -165,7 +166,8 @@ jobs:
           rm -rf "$WORK/liuqin/modules"
           install -d "$WORK/liuqin/modules"
           # kit 的模块产物是 modules.tar，成员形如 usr/lib/modules/<release>/…
-          tar -tf "$KERNEL_DIR/modules/modules.tar" | head -3
+          tar -tf "$KERNEL_DIR/modules/modules.tar" > "$RUNNER_TEMP/modules.list"
+          head -3 "$RUNNER_TEMP/modules.list"
           tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=2
           kver=$(cat "$KERNEL_DIR/modules/kernel.release")
           [ -d "$WORK/liuqin/modules/$kver" ] || { echo "模块目录与 kernel.release 不一致: $kver"; ls -l "$WORK/liuqin/modules"; exit 1; }
