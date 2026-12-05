@@ -15,6 +15,33 @@
 
 上面这些是构建事实；**设备上的启动还没验证**。
 
+## boot.img 解剖（CI 实测）
+
+```
+size 50712576  page=4096  header=v2
+kernel  19573288 (gzip)   ramdisk 30892296   dtb 234970
+dtb: bootargs=kit native  msm-id/board-id/miboard-id 齐全
+     __symbols__ 1781 条，sink 节点在，simple-framebuffer 在
+initramfs: /init 在，362 个固件条目
+```
+
+initramfs 里的关键固件：
+
+| 固件 | 状态 |
+| --- | --- |
+| GPU `qcom/sm8475/liuqin/a730_zap.mbn` | 在 |
+| DSP `qcom/sm8475/liuqin/adsp.b01…` | 在（68 个） |
+| 触控 `novatek/liuqin/novatek_nt36532_m81_fw_csot.bin` | 在 |
+| 蓝牙 `qca/hpbtfw21.tlv`、`qca/hpnv21g.bin` | 在 |
+| Wi-Fi `ath11k/WCN6855/hw2.0/*` | **不在**：上游 v0.6.0 底包里就没有这份固件 |
+| 法规库 `regulatory.db(.p7s)` | **不在**：底包放在 `/lib/firmware/` 顶层，initramfs 没取 |
+| 音频 topology `qcom/sm8450/Xiaomi-Pad-6-Pro-tplg.bin` | **不在**：kit 是构建时生成的 |
+
+结论：**Wi-Fi 与音频这一轮大概率起不来**；显示/GPU/触控/蓝牙的固件是齐的。
+补的路径已经清楚：按 kit 的 `build-initramfs.sh` 把 WCN6855 固件（linux-firmware）
+和原厂 `bd_m81.elf`（board.bin）放进 `ath11k/WCN6855/hw2.0|hw2.1/`，法规库放
+`lib/firmware/` 顶层，tplg 从 kit 的 `out/audio-topology` 取。
+
 ## 未验证
 
 - 冷启动：ABL 是否接受我们合成的 DTB、内核 7.3.6 能否带起 SteamOS 用户态。
