@@ -79,6 +79,14 @@ jobs:
           gzip -dc /tmp/ramdisk.gz > /tmp/ramdisk.cpio
           cpio -it < /tmp/ramdisk.cpio > /tmp/ramdisk.list 2>/dev/null || true
           head -5 /tmp/ramdisk.list
-          grep -c '^lib/firmware/' /tmp/ramdisk.list || true
-          grep -m5 'qcom/sm8475\|novatek\|ath11k' /tmp/ramdisk.list || true
-          grep -m2 '^init$' /tmp/ramdisk.list || true
+          echo "init present: $(grep -c '^init$' /tmp/ramdisk.list)"
+          echo "firmware entries: $(grep -c '^lib/firmware/' /tmp/ramdisk.list)"
+          echo "--- 二级目录统计 ---"
+          grep '^lib/firmware/' /tmp/ramdisk.list | cut -d/ -f3 | sort | uniq -c | sort -rn | head -12
+          echo "--- 关键固件 ---"
+          for f in qcom/sm8475/liuqin/a730_zap.mbn qcom/sm8475/liuqin/adsp.mbn \
+                   novatek/liuqin/novatek_nt36532_m81_fw_csot.bin \
+                   ath11k/WCN6855/hw2.0/amss.bin ath11k/WCN6855/hw2.0/board-2.bin \
+                   qca/hpbtfw21.tlv qca/hpnv21g.bin regulatory/regulatory.db; do
+            if grep -qx "lib/firmware/$f" /tmp/ramdisk.list; then echo "OK   $f"; else echo "MISS $f"; fi
+          done
