@@ -1,0 +1,90 @@
+name: rec-ui-adbd
+
+# kit 原生 Rec 的两个用户态组件：LVGL UI 与 adbd（静态 musl ARM64）。
+# 与 rec-build 的 runtime/kernel 并行跑，产物按 artifact 汇总。
+on:
+  workflow_dispatch:
+    inputs:
+      kit_commit:
+        description: "liuqin-linux-kit 提交"
+        required: false
+        default: "4142bd5829048612daf828180d919181b603a689"
+
+permissions:
+  contents: read
+
+env:
+  KIT_REPO: https://github.com/wkai343/liuqin-linux-kit.git
+
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: 取 kit
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 "$KIT_REPO" kit-src
+          cd kit-src
+          git fetch --depth 1 origin "${{ inputs.kit_commit }}"
+          git checkout -q FETCH_HEAD
+      - uses: jetify-com/devbox-install-action@734088efddca47cf44ff8a09289c6d0e51b73218
+        with:
+          devbox-version: 0.18.4
+          project-path: kit-src
+      - name: LVGL UI
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          devbox install
+          devbox run -- python3 build/recovery/build-ui.py --out out/build/rec-ui
+      - name: 收集
+        run: |
+          set -euxo pipefail
+          du -sh kit-src/out/build/rec-ui
+          tar -C kit-src/out/build -czf "$RUNNER_TEMP/rec-ui.tar.gz" rec-ui
+          ls -lh "$RUNNER_TEMP/rec-ui.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rec-ui
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: ${{ runner.temp }}/rec-ui.tar.gz
+
+  adbd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: 取 kit
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 "$KIT_REPO" kit-src
+          cd kit-src
+          git fetch --depth 1 origin "${{ inputs.kit_commit }}"
+          git checkout -q FETCH_HEAD
+      - uses: jetify-com/devbox-install-action@734088efddca47cf44ff8a09289c6d0e51b73218
+        with:
+          devbox-version: 0.18.4
+          project-path: kit-src
+      - name: adbd
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          devbox install
+          devbox run -- python3 build/recovery/build-adbd.py --out out/build/rec-adbd
+      - name: 收集
+        run: |
+          set -euxo pipefail
+          du -sh kit-src/out/build/rec-adbd
+          tar -C kit-src/out/build -czf "$RUNNER_TEMP/rec-adbd.tar.gz" rec-adbd
+          ls -lh "$RUNNER_TEMP/rec-adbd.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rec-adbd
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: ${{ runner.temp }}/rec-adbd.tar.gz
