@@ -1,0 +1,112 @@
+name: rec-build
+
+# 按 liuqin-linux-kit 的原生 Rec 构建链，先产两个长周期输入：
+#   runtime: Buildroot + musl 的 Rec 工具树（build-runtime.py）
+#   kernel : 原厂 ROM 取件 + Rec 独立内核（build-kernel.py）
+# 后续 ui/adbd/installer 另跑，产物在这个 workflow 里以 artifact 传递。
+on:
+  workflow_dispatch:
+    inputs:
+      kit_commit:
+        description: "liuqin-linux-kit 提交"
+        required: false
+        default: "4142bd5829048612daf828180d919181b603a689"
+
+permissions:
+  contents: read
+
+env:
+  KIT_REPO: https://github.com/wkai343/liuqin-linux-kit.git
+
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: 磁盘
+        run: df -h /
+      - name: 取 kit
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 "$KIT_REPO" kit-src
+          cd kit-src
+          git fetch --depth 1 origin "${{ inputs.kit_commit }}"
+          git checkout -q FETCH_HEAD
+          sudo mkdir -p /mnt/kit && sudo chown -R "$(id -u):$(id -g)" /mnt/kit
+          mkdir -p /mnt/kit/out
+          ln -sfn /mnt/kit/out out
+      - uses: jetify-com/devbox-install-action@734088efddca47cf44ff8a09289c6d0e51b73218
+        with:
+          devbox-version: 0.18.4
+          project-path: kit-src
+      - name: Buildroot 运行时
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          devbox install
+          devbox run -- python3 build/recovery/build-runtime.py \
+            --work out/build/rec-runtime-work \
+            --out out/build/rec-tools \
+            --jobs 4
+      - name: 收集
+        run: |
+          set -euxo pipefail
+          du -sh kit-src/out/build/rec-tools
+          tar -C kit-src/out/build -czf "$RUNNER_TEMP/rec-tools.tar.gz" rec-tools
+          ls -lh "$RUNNER_TEMP/rec-tools.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rec-tools
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: ${{ runner.temp }}/rec-tools.tar.gz
+
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: 取 kit
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 "$KIT_REPO" kit-src
+          cd kit-src
+          git fetch --depth 1 origin "${{ inputs.kit_commit }}"
+          git checkout -q FETCH_HEAD
+          sudo mkdir -p /mnt/kit && sudo chown -R "$(id -u):$(id -g)" /mnt/kit
+          mkdir -p /mnt/kit/out /mnt/kit/rom
+          ln -sfn /mnt/kit/out out
+          ln -sfn /mnt/kit/rom inputs-rom 2>/dev/null || true
+      - uses: jetify-com/devbox-install-action@734088efddca47cf44ff8a09289c6d0e51b73218
+        with:
+          devbox-version: 0.18.4
+          project-path: kit-src
+      - name: 取原厂 ROM
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          devbox install
+          devbox run fetch-rom -- --out /mnt/kit/rom/images --cache /mnt/kit/rom/downloads
+      - name: Rec 内核
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          devbox run -- python3 build/recovery/build-kernel.py \
+            --rom-images /mnt/kit/rom/images \
+            --out out/build/rec-kernel \
+            --jobs 4
+      - name: 收集
+        run: |
+          set -euxo pipefail
+          du -sh kit-src/out/build/rec-kernel
+          tar -C kit-src/out/build -czf "$RUNNER_TEMP/rec-kernel.tar.gz" rec-kernel
+          ls -lh "$RUNNER_TEMP/rec-kernel.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rec-kernel
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: ${{ runner.temp }}/rec-kernel.tar.gz
