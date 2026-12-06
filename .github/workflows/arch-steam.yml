@@ -58,7 +58,7 @@ jobs:
           set -euxo pipefail
           [ "$(uname -m)" = aarch64 ] || { echo "需要 arm64 runner"; exit 1; }
           sudo apt-get update -qq
-          sudo apt-get install -y -qq rsync btrfs-progs xz-utils bzip2 python3 cpio gzip curl \
+          sudo apt-get install -y -qq pigz rsync btrfs-progs xz-utils bzip2 python3 cpio gzip curl \
             dpkg file device-tree-compiler
           df -h / /mnt || true
           sudo mkdir -p "$WORK" "$OUT" "$KERNEL_DIR"
@@ -125,7 +125,13 @@ jobs:
       - name: 打包
         env:
           ROOTFS_PREFIX: arch-steam-liuqin-rootfs
-        run: sudo -E bash scripts/pack-rootfs.sh && sudo chown -R "$(id -u):$(id -g)" "$OUT"
+        run: |
+          set -euxo pipefail
+          for m in dev/pts dev proc sys run; do
+            mountpoint -q "$WORK/tree/$m" && sudo umount -l "$WORK/tree/$m" || true
+          done
+          sudo -E bash scripts/pack-rootfs.sh
+          sudo chown -R "$(id -u):$(id -g)" "$OUT"
 
       - name: 产物清单
         run: |

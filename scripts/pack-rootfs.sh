@@ -14,9 +14,11 @@ PART_BYTES="${PART_BYTES:-2000000000}"   # 与上游 1,992,294,400 B 同量级
 mkdir -p "$OUT"
 
 rm -f "$OUT"/${ROOTFS_PREFIX:-steamos-liuqin-rootfs}.tar.gz*
-log "打包（gzip -1，保留 xattr/ACL/硬链接/属主）"
-tar -C "$TREE" --xattrs --xattrs-exclude='btrfs.*' --acls --numeric-owner -cf - . \
-  | gzip -1 > "$OUT/${ROOTFS_PREFIX:-steamos-liuqin-rootfs}.tar.gz"
+log "打包（gzip -1，保留 xattr/ACL/硬链接/属主；--one-file-system 防止把 chroot 里没卸载的 /proc 卷进来）"
+GZIP=gzip
+command -v pigz >/dev/null 2>&1 && GZIP="pigz -p $(nproc)"
+tar -C "$TREE" --one-file-system --xattrs --xattrs-exclude='btrfs.*' --acls --numeric-owner -cf - . \
+  | $GZIP -1 > "$OUT/${ROOTFS_PREFIX:-steamos-liuqin-rootfs}.tar.gz"
 
 NAME=${ROOTFS_PREFIX:-steamos-liuqin-rootfs}
 SIZE="$(stat -c %s "$OUT/$NAME.tar.gz")"
