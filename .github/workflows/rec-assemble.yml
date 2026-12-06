@@ -151,12 +151,24 @@ jobs:
             --out out/build/native-recovery
           ls -l out/build/native-recovery
 
+      - name: Rec 内核运行时（installer 要求与源码配套）
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          devbox run -- python3 build/recovery/prepare-native-kernel.py \
+            --kernel-source out/build/rec-kernel/assembled/source \
+            --kernel-out out/build/rec-kernel/kernel \
+            --rom-images /mnt/rom/images \
+            --out out/build/native-kernel
+          ls -l out/build/native-kernel
+
       - name: installer.img
         working-directory: kit-src
         run: |
           set -euxo pipefail
           devbox run -- python3 build/recovery/build-native-installer.py \
             --base-image out/build/native-recovery/recovery.img \
+            --kernel-runtime out/build/native-kernel \
             --ui-runtime out/build/rec-ui \
             --adbd-runtime out/build/rec-adbd \
             --out out/build/native-installer
