@@ -11,6 +11,14 @@ on:
         description: "liuqin-linux-kit 提交"
         required: false
         default: "4142bd5829048612daf828180d919181b603a689"
+      skip_runtime:
+        description: "跳过 Buildroot 运行时（1=只跑 Rec 内核）"
+        required: false
+        default: "0"
+      skip_kernel:
+        description: "跳过 Rec 内核（1=只跑 Buildroot 运行时）"
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -20,6 +28,7 @@ env:
 
 jobs:
   runtime:
+    if: inputs.skip_runtime != '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -61,6 +70,7 @@ jobs:
           path: ${{ runner.temp }}/rec-tools.tar.gz
 
   kernel:
+    if: inputs.skip_kernel != '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -84,6 +94,20 @@ jobs:
           set -euxo pipefail
           devbox install
           devbox run fetch-rom -- --out /mnt/kit/rom/images --cache /mnt/kit/rom/downloads
+      - name: 放宽 Rec 内核配置检查（Kconfig 漂移：ML-DSA 符号被上游删掉）
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('build/recovery/kernel_recipe.py')
+          s = p.read_text()
+          old = "('CONFIG_RUST_IS_AVAILABLE', 'CONFIG_PAHOLE_VERSION')}"
+          new = "('CONFIG_RUST_IS_AVAILABLE', 'CONFIG_PAHOLE_VERSION', 'CONFIG_OPENSSL_SUPPORTS_ML_DSA')}"
+          assert old in s
+          p.write_text(s.replace(old, new))
+          PY
+
       - name: Rec 内核
         working-directory: kit-src
         run: |
