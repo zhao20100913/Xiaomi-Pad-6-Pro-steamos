@@ -99,6 +99,8 @@ jobs:
             rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/lib/firmware/"
           '
           sudo -E bash bundle/prepare.sh
+          # prepare.sh 以 root 建了 out/bundle，后面的 boot.img 步骤是普通用户
+          sudo chown -R "$(id -u):$(id -g)" "$OUT/bundle"
 
       - name: ABL DTB + bundle boot.img
         run: |
