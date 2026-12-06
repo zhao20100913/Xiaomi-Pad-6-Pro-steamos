@@ -135,7 +135,11 @@ jobs:
         working-directory: kit-src
         run: |
           set -euxo pipefail
-          devbox run -- python3 build/lib/aosp_mkbootimg.py
+          for i in 1 2 3 4 5; do
+            if devbox run -- python3 build/lib/aosp_mkbootimg.py; then ok=1; break; fi
+            echo "googlesource 503，20 秒后重试 ($i/5)"; sleep 20
+          done
+          [ "${ok:-0}" = 1 ] || { echo "mkbootimg 拉不下来"; exit 1; }
           ls -l inputs/aosp-mkbootimg | head
 
       - name: 基础 recovery.img
@@ -173,6 +177,22 @@ jobs:
             --adbd-runtime out/build/rec-adbd \
             --out out/build/native-installer
           ls -l out/build/native-installer
+
+      - name: 保存中间产物（失败也留，供 installer-only 复用）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rec-stage
+          if-no-files-found: warn
+          compression-level: 0
+          retention-days: 7
+          path: |
+            kit-src/out/build/rec-adbd/**
+            kit-src/out/build/board/**
+            kit-src/out/build/rec-kernel/**
+            kit-src/out/build/native-recovery/**
+            kit-src/out/build/native-kernel/**
+            kit-src/out/build/rec-ui/**
 
       - uses: actions/upload-artifact@v4
         with:
