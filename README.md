@@ -42,6 +42,12 @@ Actions → **steamos-kit** → Run workflow：
 - `enable_ssh` / `debug_boot`：首启调试开关
 - `release_tag`：填了才发 Release
 
+## 另一条路线：Arch + Steam
+
+`arch-steam.yml` 用 kit 的 Arch Linux ARM 配方（`arch/packages.txt`）装 KDE + gamescope，
+再把 Valve 的 arm64 Steam 客户端从 Frame 镜像嫁进来，内核仍走 kit 7.3.6。
+细节与踩坑见 [docs/arch-steam.md](docs/arch-steam.md)。
+
 ## 怎么装
 
 见 [docs/install.md](docs/install.md)；首启排查按 [docs/first-boot.md](docs/first-boot.md)：先用上游 v0.6.0 装好 Ubuntu 双系统，再在 Ubuntu 里
