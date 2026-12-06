@@ -131,6 +131,13 @@ jobs:
             --out out/build/rec-kernel \
             --jobs 4
 
+      - name: 取 pin 住的 AOSP mkbootimg（kit 不自动拉）
+        working-directory: kit-src
+        run: |
+          set -euxo pipefail
+          devbox run -- python3 build/lib/aosp_mkbootimg.py
+          ls -l inputs/aosp-mkbootimg | head
+
       - name: 基础 recovery.img
         working-directory: kit-src
         run: |
