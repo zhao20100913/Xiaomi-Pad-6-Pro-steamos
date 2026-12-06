@@ -1,0 +1,170 @@
+name: bundle-build
+
+# 出 kit 安装器能直接吃的三件套：boot.img + rootfs.tar.gz + installer.img。
+# 用户态走 Arch Linux ARM + gamescope + Valve arm64 Steam 客户端（与 v0.3.0 同一套装配），
+# 但 boot/rootfs 改成 kit 的契约形态，最后用 kit 自己的 inspect_package 自检。
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: "kernel-out 所在运行（steamos-kit 的内核 job）"
+        required: true
+        default: "47496537649"
+      installer_run:
+        description: "rec-installer 所在运行"
+        required: true
+        default: ""
+      frame_url:
+        description: "Steam Frame 恢复镜像（取 Steam 客户端）"
+        required: false
+        default: "https://steamdeck-images.steamos.cloud/recovery/steamframe-oobe-repair-20260922.5153644-0.3.0.img.bz2"
+      release_tag:
+        description: "非空则发布 Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  WORK: /mnt/steamos-work
+  OUT: /mnt/steamos-work/out
+  KERNEL_DIR: /mnt/steamos-work/kernel
+  KIT_DIR: /mnt/steamos-work/kit-src
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    env:
+      FRAME_URL: ${{ inputs.frame_url }}
+      ENABLE_SSH: "1"
+      DEBUG_BOOT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境
+        run: |
+          set -euxo pipefail
+          [ "$(uname -m)" = aarch64 ] || exit 1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rsync btrfs-progs xz-utils bzip2 python3 python3-zstandard \
+            cpio gzip curl dpkg file device-tree-compiler
+          sudo mkdir -p "$WORK" "$OUT" "$KERNEL_DIR"
+          sudo chown -R "$(id -u):$(id -g)" /mnt/steamos-work
+
+      - name: 取 kit 源码（helper/overlay/校验器）
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 https://github.com/wkai343/liuqin-linux-kit.git "$KIT_DIR"
+
+      - name: 取 kernel-out
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-out
+          run-id: ${{ inputs.kernel_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /mnt/steamos-work/kernel
+
+      - name: 取 installer.img
+        uses: actions/download-artifact@v4
+        with:
+          name: rec-installer
+          run-id: ${{ inputs.installer_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /mnt/steamos-work/rec-installer
+
+      - name: 内核模块 + 固件
+        run: |
+          set -euxo pipefail
+          rm -rf "$WORK/liuqin/modules"; install -d "$WORK/liuqin/modules"
+          tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=3
+          bash scripts/fetch-runtime.sh
+
+      - name: Arch + Steam 用户态
+        run: |
+          set -euxo pipefail
+          bash scripts/fetch-frame.sh
+          sudo -E bash arch/bootstrap.sh
+          sudo -E bash arch/steam-lift.sh
+          sudo -E bash arch/configure.sh
+
+      - name: 注入模块/固件并做契约改造
+        run: |
+          set -euxo pipefail
+          sudo -E bash -c 'set -euo pipefail
+            TREE="$WORK/tree"
+            mkdir -p "$TREE/usr/lib/modules" "$TREE/lib/firmware"
+            rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/lib/firmware/"
+          '
+          sudo -E bash bundle/prepare.sh
+
+      - name: ABL DTB + bundle boot.img
+        run: |
+          set -euxo pipefail
+          bash kit/make-dtb.sh
+          bash kit/make-initramfs.sh
+          bash bundle/make-boot.sh
+
+      - name: 打包 rootfs 与三件套
+        run: |
+          set -euxo pipefail
+          sudo -E env ROOTFS_PREFIX=steamos-kit-rootfs bash scripts/pack-rootfs.sh
+          sudo chown -R "$(id -u):$(id -g)" "$OUT"
+          IIMG=$(find "$WORK/rec-installer" -name 'installer.img' -type f | head -1)
+          [ -n "$IIMG" ] || { echo "rec-installer 里没有 installer.img"; find "$WORK/rec-installer" | head -30; exit 1; }
+          cp "$IIMG" "$OUT/bundle/installer.img"
+          ls -l "$OUT/bundle"
+          ( cd "$OUT/bundle" && sha256sum boot.img installer.img > SHA256SUMS )
+
+      - name: kit 契约自检
+        run: |
+          set -euxo pipefail
+          mkdir -p "$WORK/validate"
+          cp "$OUT/bundle/boot.img" "$OUT/bundle/installer.img" "$WORK/validate/"
+          sudo cp "$OUT"/steamos-kit-rootfs.tar.gz.part-* "$WORK/validate/" 2>/dev/null || true
+          ( cd "$WORK/validate" && cat *.part-* > rootfs.tar.gz && rm -f *.part-* )
+          ls -l "$WORK/validate"
+          PYTHONPATH="$KIT_DIR/shared:$KIT_DIR/build/lib" python3 - "$WORK/validate" <<'PY'
+          import sys
+          from pathlib import Path
+          from liuqin_artifacts import inspect_package
+          bundle = Path(sys.argv[1])
+          result = inspect_package(bundle)
+          print('OK: inspect_package 通过')
+          for k in ('kernel_release','expanded_bytes','filesystems','root_multiboot_version',
+                    'boot_multiboot_version','installer_multiboot_version','root_profile'):
+              print(f'  {k} = {result.get(k)}')
+          PY
+
+      - name: 打包发布件
+        run: |
+          set -euxo pipefail
+          mkdir -p "$OUT/release"
+          cp "$OUT/bundle/boot.img" "$OUT/release/"
+          cp "$OUT/bundle/installer.img" "$OUT/release/"
+          for p in "$OUT"/steamos-kit-rootfs.tar.gz.part-*; do cp "$p" "$OUT/release/"; done
+          cp "$OUT"/steamos-kit-rootfs.tar.gz.sha256 "$OUT/release/" 2>/dev/null || true
+          cp "$OUT"/parts.sha256 "$OUT/release/" 2>/dev/null || true
+          ( cd "$OUT/release" && sha256sum * > SHA256SUMS )
+          ls -l "$OUT/release"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kit-bundle
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: /mnt/steamos-work/out/release/
+
+      - name: 发布 Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ inputs.release_tag }}" "$OUT"/release/* \
+            --title "SteamOS liuqin ${{ inputs.release_tag }}" \
+            --notes "kit 安装器格式：boot.img + installer.img + rootfs 分卷。" \
+            || gh release upload "${{ inputs.release_tag }}" "$OUT"/release/* --clobber
