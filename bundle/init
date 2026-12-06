@@ -1,0 +1,81 @@
+#!/bin/busybox sh
+# bundle/init —— kit 安装器装出来的系统用的 initramfs init。
+#
+# 与 kit 的 device/boot/initramfs/init 不同：这里不做存储封存、Rec 会话或
+# overlay 初始化，只做一件事——按安装器写进来的 etc/liuqin-boot-target 找到根。
+#
+# 绑定文件由 installer/ 的 bind 步骤注入 ramdisk，格式（shared/liuqin_boot_target.py）：
+#   LIUQIN_BOOT_TARGET_V1
+#   os_id=<uuid>
+#   root_partuuid=<uuid>
+#   root_fsuuid=<uuid>
+#   root_fstype=ext4|btrfs
+#   root_path=native-root
+#   boot_generation=<uuid>
+set -u
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+BB=/bin/busybox
+
+$BB mount -t proc proc /proc 2>/dev/null || true
+$BB mount -t sysfs sysfs /sys 2>/dev/null || true
+$BB mount -t devtmpfs devtmpfs /dev 2>/dev/null || $BB mount -t tmpfs tmpfs /dev
+for d in /dev/pts /dev/shm /run /tmp /newroot /sys/kernel/debug; do $BB mkdir -p $d; done
+$BB mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+say() { echo "[liuqin-bundle] $*"; }
+
+# 读绑定
+PARTUUID=""
+FSTYPE="ext4"
+if [ -f /etc/liuqin-boot-target ]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      root_partuuid) PARTUUID="$v" ;;
+      root_fstype) FSTYPE="$v" ;;
+    esac
+  done < /etc/liuqin-boot-target
+fi
+
+find_root_dev() {
+  if [ -n "$PARTUUID" ] && [ -b "/dev/disk/by-partuuid/$PARTUUID" ]; then
+    echo "/dev/disk/by-partuuid/$PARTUUID"; return 0
+  fi
+  for u in /sys/class/block/*/uevent; do
+    [ -f "$u" ] || continue
+    if $BB grep -qx 'PARTNAME=linux_root' "$u" 2>/dev/null; then
+      echo "/dev/$($BB basename "$($BB dirname "$u")")"; return 0
+    fi
+  done
+  for d in /dev/mmcblk*p* /dev/sd*[0-9]* /dev/nvme*p*; do
+    [ -b "$d" ] || continue
+    if $BB blkid "$d" 2>/dev/null | $BB grep -q 'LABEL="LIUQIN_ROOT"'; then echo "$d"; return 0; fi
+  done
+  return 1
+}
+
+say "liuqin 7.3.6 (kit) · 根绑定 ${PARTUUID:-<none>}"
+DEV=""
+i=0
+while [ $i -lt 40 ]; do if DEV=$(find_root_dev); then break; fi; sleep 1; i=$((i+1)); done
+if [ -z "$DEV" ]; then
+  say "找不到根分区（PARTUUID=$PARTUUID 与 linux_root 都不匹配）；30 秒后进 shell"
+  sleep 30; exec /bin/sh
+fi
+say "root: $DEV ($FSTYPE)"
+
+MOUNTED=0
+i=0
+while [ $i -lt 10 ]; do
+  if $BB mount -t "$FSTYPE" -o rw,noatime "$DEV" /newroot 2>/dev/null; then MOUNTED=1; break; fi
+  if $BB mount -o rw,noatime "$DEV" /newroot 2>/dev/null; then MOUNTED=1; break; fi
+  i=$((i+1)); sleep 1
+done
+if [ "$MOUNTED" != 1 ]; then say "挂载失败，进 shell"; exec /bin/sh; fi
+
+if [ ! -x /newroot/sbin/init ] && [ ! -x /newroot/usr/lib/systemd/systemd ]; then
+  say "rootfs 里没有 init；进 shell"; exec /bin/sh
+fi
+say "switch_root → /sbin/init"
+$BB umount /proc /sys 2>/dev/null || true
+exec $BB switch_root /newroot /sbin/init
