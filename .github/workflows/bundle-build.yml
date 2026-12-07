@@ -120,8 +120,11 @@ jobs:
           sudo find "$WORK/tree" -type s -delete
           sudo -E env ROOTFS_PREFIX=steamos-kit-rootfs bash scripts/pack-rootfs.sh
           sudo chown -R "$(id -u):$(id -g)" "$OUT"
-          IIMG=$(find "$WORK/rec-installer" -name 'installer.img' -type f | head -1)
-          [ -n "$IIMG" ] || { echo "rec-installer 里没有 installer.img"; find "$WORK/rec-installer" | head -30; exit 1; }
+          # build-native-installer 的产物在 native-installer/recovery.img；
+          # 安装器三件套里它的角色名是 installer.img。
+          IIMG=$(find "$WORK/rec-installer" -path '*native-installer*' -name '*.img' -type f | head -1)
+          [ -n "$IIMG" ] || { echo "rec-installer 里没有安装镜像"; find "$WORK/rec-installer" -maxdepth 3 | head -30; exit 1; }
+          echo "installer 来源: $IIMG"
           cp "$IIMG" "$OUT/bundle/installer.img"
           ls -l "$OUT/bundle"
           ( cd "$OUT/bundle" && sha256sum boot.img installer.img > SHA256SUMS )
