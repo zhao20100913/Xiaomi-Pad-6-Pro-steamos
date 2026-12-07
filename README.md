@@ -48,7 +48,14 @@ Actions → **steamos-kit** → Run workflow：
 再把 Valve 的 arm64 Steam 客户端从 Frame 镜像嫁进来，内核仍走 kit 7.3.6。
 细节与踩坑见 [docs/arch-steam.md](docs/arch-steam.md)。
 
-## 怎么装
+## 用 kit 安装器装（推荐）
+
+`v0.4.0-kit-bundle` 起有 **kit 安装器格式的三件套**（`installer.img` + `boot.img` +
+`rootfs.tar.gz` 分卷），已经过 kit 的 `inspect_package` 契约自检，安装走
+`uv run --project installer installer/install-gui.py`。步骤见
+[docs/kit-bundle.md](docs/kit-bundle.md)。
+
+## 怎么装（旧的临时启动法）
 
 见 [docs/install.md](docs/install.md)；首启排查按 [docs/first-boot.md](docs/first-boot.md)：先用上游 v0.6.0 装好 Ubuntu 双系统，再在 Ubuntu 里
 `device/stage-steamos.sh` 把 SteamOS 铺到大分区并互换分区名，最后 PC 上
