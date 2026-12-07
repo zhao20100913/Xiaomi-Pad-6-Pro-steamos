@@ -17,7 +17,9 @@ rm -f "$OUT"/${ROOTFS_PREFIX:-steamos-liuqin-rootfs}.tar.gz*
 log "打包（gzip -1，保留 xattr/ACL/硬链接/属主；--one-file-system 防止把 chroot 里没卸载的 /proc 卷进来）"
 GZIP=gzip
 command -v pigz >/dev/null 2>&1 && GZIP="pigz -p $(nproc)"
-tar -C "$TREE" --one-file-system --xattrs --xattrs-exclude='btrfs.*' --acls --numeric-owner -cf - . \
+tar -C "$TREE" --one-file-system --xattrs --xattrs-exclude='btrfs.*' --acls --numeric-owner \
+  --warning=no-file-changed \
+  --exclude=./proc --exclude=./sys --exclude=./dev --exclude=./run --exclude=./tmp -cf - . \
   | $GZIP -1 > "$OUT/${ROOTFS_PREFIX:-steamos-liuqin-rootfs}.tar.gz"
 
 NAME=${ROOTFS_PREFIX:-steamos-liuqin-rootfs}

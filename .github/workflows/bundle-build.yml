@@ -112,6 +112,12 @@ jobs:
       - name: 打包 rootfs 与三件套
         run: |
           set -euxo pipefail
+          # chroot 里挂过的 /proc /sys /dev /run 必须先卸掉，否则 tar 会把它们卷进去
+          for m in $(findmnt -R -n -o TARGET "$WORK/tree" | tac); do
+            sudo umount -l "$m" 2>/dev/null || true
+          done
+          sudo rm -rf "$WORK/tree/etc/pacman.d/gnupg"
+          sudo find "$WORK/tree" -type s -delete
           sudo -E env ROOTFS_PREFIX=steamos-kit-rootfs bash scripts/pack-rootfs.sh
           sudo chown -R "$(id -u):$(id -g)" "$OUT"
           IIMG=$(find "$WORK/rec-installer" -name 'installer.img' -type f | head -1)
