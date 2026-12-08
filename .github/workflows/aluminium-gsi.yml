@@ -68,15 +68,19 @@ jobs:
           img2simg "$WORK/system.img" "$WORK/system.sparse.img"
           ls -lh "$WORK/system.sparse.img"
           sha256sum "$WORK/system.sparse.img" | tee "$WORK/system.sparse.img.sha256"
+          # Release 单文件上限 2 GB，分卷；flash.sh 会先合并
+          split -b 1900000000 -d -a 2 "$WORK/system.sparse.img" "$WORK/system.sparse.img.part-"
+          ls -lh "$WORK"/system.sparse.img.part-*
+          rm -f "$WORK/system.sparse.img"
 
       - name: 刷写脚本与说明
         run: |
           set -euxo pipefail
           mkdir -p "$WORK/out"
-          cp "$WORK/system.sparse.img" "$WORK/system.img.sha256" "$WORK/system.sparse.img.sha256" "$WORK/out/"
+          cp "$WORK"/system.sparse.img.part-* "$WORK/system.img.sha256" "$WORK/system.sparse.img.sha256" "$WORK/out/"
           cp gsi/flash.sh gsi/FLASH.md "$WORK/out/"
           chmod +x "$WORK/out/flash.sh"
-          ( cd "$WORK/out" && sha256sum system.sparse.img > SHA256SUMS && ls -lh )
+          ( cd "$WORK/out" && sha256sum system.sparse.img.part-* > SHA256SUMS && ls -lh )
 
       - uses: actions/upload-artifact@v4
         with:

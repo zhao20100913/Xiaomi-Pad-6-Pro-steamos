@@ -27,7 +27,7 @@ fastboot -w
 fastboot reboot
 ```
 
-`flash.sh` 就是 1–2 步。
+`flash.sh` 就是 1–2 步；它会先把 `system.sparse.img.part-*` 合并成 `system.sparse.img` 再刷。
 
 ## 回退
 
