@@ -1,0 +1,48 @@
+name: inspect-gsi
+
+# 只看一眼 GSI/系统镜像是什么格式，不构建。
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "镜像 URL"
+        required: true
+        default: "https://share.kairun.jp/download/5424e364-042c-4585-a258-7dc51551fa04/Aluminium-quartz-CL2B.260330.037_MysticGSI.img"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 取头部 128 MiB
+        run: |
+          set -euxo pipefail
+          curl -sL -r 0-134217727 -o head.bin -w "code=%{http_code} size=%{size_download}\n" "${{ inputs.url }}"
+          ls -l head.bin
+      - name: 解析
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          d = Path('head.bin').read_bytes()
+          print('bytes', len(d))
+          print('first16', d[:16].hex())
+          sparse = d[:4] == bytes.fromhex('3aff26ed')
+          print('android sparse:', sparse)
+          if sparse:
+              import struct
+              magic, major, minor, fhs, chs, blk, total_blks, total_chunks, csum = struct.unpack_from('<IHHHHIIII', d, 0)
+              print(f'sparse blk={blk} total_blks={total_blks} chunks={total_chunks}')
+          if len(d) > 1082:
+              print('ext4 superblock magic (offset 1080):', d[1080:1082].hex())
+              print('ext4 volume name:', d[1024+120:1024+136])
+          for off in (0x1000, 0x2000, 0x4000):
+              print(hex(off), d[off:off+16].hex())
+          for needle in (b'ro.build.version.release', b'ro.product.device', b'ro.build.fingerprint', b'ANDROID!'):
+              i = d.find(needle)
+              print(needle, '->', i, d[max(0,i-8):i+80] if i >= 0 else b'')
+          PY
+          file head.bin || true
