@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq android-sdk-libsparse-utils file python3 curl
+          sudo apt-get install -y -qq android-sdk-libsparse-utils file python3 curl aria2
           sudo mkdir -p "$WORK"
           sudo chown -R "$(id -u):$(id -g)" "$WORK"
           df -h /
@@ -40,13 +40,11 @@ jobs:
       - name: 下载并校验格式
         run: |
           set -euxo pipefail
-          # 这个源会中途断流（curl 18），用 -C - 断点续传，最多 30 次
-          for i in $(seq 1 30); do
-            if curl -fL -C - --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
-                 -o "$WORK/system.img" "${{ inputs.url }}"; then break; fi
-            echo "第 $i 次中断，5 秒后续传：$(stat -c %s "$WORK/system.img" 2>/dev/null || echo 0) 字节"
-            sleep 5
-          done
+          # 源站单连接只给几 MB 就断，改 aria2 多连接分段（-x16 -s16），失败也续传
+          aria2c -x16 -s16 -k1M --continue=true --max-tries=0 --retry-wait=5 --timeout=60 \
+            --file-allocation=none --summary-interval=30 --console-log-level=warn \
+            -d "$WORK" -o system.img "${{ inputs.url }}"
+          ls -lh "$WORK/system.img"
           SIZE=$(stat -c %s "$WORK/system.img" 2>/dev/null || echo 0)
           echo "最终大小: $SIZE"
           [ "$SIZE" = "5070110720" ] || { echo "大小与 Content-Length 不符，下载不完整"; exit 1; }
