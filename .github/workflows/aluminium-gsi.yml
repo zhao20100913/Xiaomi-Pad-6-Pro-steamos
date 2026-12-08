@@ -1,0 +1,91 @@
+name: aluminium-gsi
+
+# 把 Aluminium（quartz / MysticGSI）的 ext4 system 镜像做成平板能刷的包：
+#   原始 ext4 system → Android sparse → sha256 + fastbootd 刷写脚本 + 说明
+# 这不是 Linux rootfs，装法是「在原有 Android 上换 system 分区」，见产物里的 FLASH.md。
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "GSI 镜像 URL"
+        required: true
+        default: "https://share.kairun.jp/download/5424e364-042c-4585-a258-7dc51551fa04/Aluminium-quartz-CL2B.260330.037_MysticGSI.img"
+      release_tag:
+        description: "非空则发布 Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  WORK: /mnt/gsi
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq android-sdk-libsparse-utils file python3 curl
+          sudo mkdir -p "$WORK"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h /
+
+      - name: 下载并校验格式
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$WORK/system.img" "${{ inputs.url }}"
+          ls -lh "$WORK/system.img"
+          sha256sum "$WORK/system.img" | tee "$WORK/system.img.sha256"
+          file "$WORK/system.img"
+          python3 - "$WORK/system.img" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          with p.open('rb') as f:
+              f.seek(1080); magic = f.read(2)
+          print('size', p.stat().st_size, 'ext4_magic', magic.hex())
+          if magic != b'\x53\xef':
+              raise SystemExit('不是 ext4 镜像（可能是 sparse 或 super），先确认格式')
+          PY
+
+      - name: 转 Android sparse（fastbootd 更稳，体积也更小）
+        run: |
+          set -euxo pipefail
+          img2simg "$WORK/system.img" "$WORK/system.sparse.img"
+          ls -lh "$WORK/system.sparse.img"
+          sha256sum "$WORK/system.sparse.img" | tee "$WORK/system.sparse.img.sha256"
+
+      - name: 刷写脚本与说明
+        run: |
+          set -euxo pipefail
+          mkdir -p "$WORK/out"
+          cp "$WORK/system.sparse.img" "$WORK/system.img.sha256" "$WORK/system.sparse.img.sha256" "$WORK/out/"
+          cp gsi/flash.sh gsi/FLASH.md "$WORK/out/"
+          chmod +x "$WORK/out/flash.sh"
+          ( cd "$WORK/out" && sha256sum system.sparse.img > SHA256SUMS && ls -lh )
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aluminium-gsi
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: /mnt/gsi/out/
+
+      - name: 发布 Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ inputs.release_tag }}" "$WORK"/out/* \
+            --title "Aluminium GSI liuqin ${{ inputs.release_tag }}" \
+            --notes "Aluminium quartz MysticGSI 的 sparse system 镜像 + fastbootd 刷写脚本；装法见 FLASH.md。" \
+            || gh release upload "${{ inputs.release_tag }}" "$WORK"/out/* --clobber
