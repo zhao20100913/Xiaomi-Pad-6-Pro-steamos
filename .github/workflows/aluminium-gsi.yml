@@ -40,7 +40,16 @@ jobs:
       - name: 下载并校验格式
         run: |
           set -euxo pipefail
-          curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$WORK/system.img" "${{ inputs.url }}"
+          # 这个源会中途断流（curl 18），用 -C - 断点续传，最多 30 次
+          for i in $(seq 1 30); do
+            if curl -fL -C - --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
+                 -o "$WORK/system.img" "${{ inputs.url }}"; then break; fi
+            echo "第 $i 次中断，5 秒后续传：$(stat -c %s "$WORK/system.img" 2>/dev/null || echo 0) 字节"
+            sleep 5
+          done
+          SIZE=$(stat -c %s "$WORK/system.img" 2>/dev/null || echo 0)
+          echo "最终大小: $SIZE"
+          [ "$SIZE" = "5070110720" ] || { echo "大小与 Content-Length 不符，下载不完整"; exit 1; }
           ls -lh "$WORK/system.img"
           sha256sum "$WORK/system.img" | tee "$WORK/system.img.sha256"
           file "$WORK/system.img"
