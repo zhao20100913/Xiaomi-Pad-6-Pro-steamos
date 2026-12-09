@@ -1,0 +1,169 @@
+name: zaviya-build
+
+# Zaviya（SteamOS ARM 移植）的 rootfs + liuqin-linux-kit 的 7.3.6 内核：
+# 取 Zaviya sm8550 整卡镜像的 p2（SteamOS ARM root），换内核/模块/固件，
+# 按 kit 安装器契约出三件套（boot.img + rootfs.tar.gz + installer.img）并自检。
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: "kernel-out 所在运行"
+        required: true
+        default: "47496537649"
+      installer_run:
+        description: "rec-installer 所在运行"
+        required: true
+        default: "47660804540"
+      release_tag:
+        description: "非空则发布 Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  WORK: /mnt/steamos-work
+  OUT: /mnt/steamos-work/out
+  KERNEL_DIR: /mnt/steamos-work/kernel
+  KIT_DIR: /mnt/steamos-work/kit-src
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    env:
+      ENABLE_SSH: "1"
+      DEBUG_BOOT: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境
+        run: |
+          set -euxo pipefail
+          [ "$(uname -m)" = aarch64 ] || exit 1
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rsync zstd e2fsprogs btrfs-progs xz-utils bzip2 python3 \
+            python3-zstandard cpio gzip curl dpkg file device-tree-compiler
+          sudo mkdir -p "$WORK" "$OUT" "$KERNEL_DIR"
+          sudo chown -R "$(id -u):$(id -g)" /mnt/steamos-work
+          df -h /
+
+      - name: 取 kit 源码
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 https://github.com/wkai343/liuqin-linux-kit.git "$KIT_DIR"
+
+      - name: 取 kernel-out 与 installer.img
+        run: |
+          set -euxo pipefail
+          for spec in "kernel-out:${{ inputs.kernel_run }}:$KERNEL_DIR" "rec-installer:${{ inputs.installer_run }}:/mnt/steamos-work/rec-installer"; do
+            name=${spec%%:*}; rest=${spec#*:}; run=${rest%%:*}; dest=${rest#*:}
+            id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/$run/artifacts" \
+              | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='$name'][0])")
+            curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/$name.zip
+            mkdir -p "$dest" && unzip -q -o /tmp/$name.zip -d "$dest"
+          done
+          ls -l "$KERNEL_DIR" | head
+
+      - name: Zaviya 镜像 → root 分区
+        run: bash zaviya/fetch.sh
+
+      - name: 铺 rootfs
+        run: |
+          set -euxo pipefail
+          sudo mkdir -p /mnt/zav
+          sudo mount -o loop,ro "$OUT/zaviya-rootfs.ext4" /mnt/zav
+          sudo rsync -aHAX --numeric-ids /mnt/zav/ "$WORK/tree/"
+          sudo umount /mnt/zav
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/tree"
+          du -sh "$WORK/tree"
+          head -5 "$WORK/tree/usr/lib/os-release" 2>/dev/null || head -5 "$WORK/tree/etc/os-release"
+
+      - name: 内核模块 + 固件
+        run: |
+          set -euxo pipefail
+          rm -rf "$WORK/liuqin/modules"; install -d "$WORK/liuqin/modules"
+          tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=3
+          bash scripts/fetch-runtime.sh
+
+      - name: 换内核模块/固件并做契约改造
+        run: |
+          set -euxo pipefail
+          sudo -E bash -c 'set -euo pipefail
+            TREE="$WORK/tree"
+            mkdir -p "$TREE/lib/firmware"
+            rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/lib/firmware/"
+          '
+          sudo -E bash scripts/configure-rootfs.sh
+          sudo -E bash bundle/prepare.sh
+          sudo chown -R "$(id -u):$(id -g)" "$OUT/bundle"
+
+      - name: ABL DTB + bundle boot.img
+        run: |
+          set -euxo pipefail
+          bash kit/make-dtb.sh
+          bash kit/make-initramfs.sh
+          bash bundle/make-boot.sh
+
+      - name: 打包三件套
+        run: |
+          set -euxo pipefail
+          for m in $(findmnt -R -n -o TARGET "$WORK/tree" | tac); do sudo umount -l "$m" 2>/dev/null || true; done
+          sudo rm -rf "$WORK/tree/etc/pacman.d/gnupg"
+          sudo find "$WORK/tree" -type s -delete
+          sudo -E env ROOTFS_PREFIX=zaviya-kit-rootfs bash scripts/pack-rootfs.sh
+          sudo chown -R "$(id -u):$(id -g)" "$OUT"
+          IIMG=$(find "$WORK/rec-installer" -path '*native-installer*' -name '*.img' -type f | head -1)
+          [ -n "$IIMG" ] || { echo "没有安装镜像"; exit 1; }
+          cp "$IIMG" "$OUT/bundle/installer.img"
+          ls -l "$OUT/bundle"
+
+      - name: kit 契约自检
+        run: |
+          set -euxo pipefail
+          mkdir -p "$WORK/validate"
+          cp "$OUT/bundle/boot.img" "$OUT/bundle/installer.img" "$WORK/validate/"
+          ( cd "$WORK/validate" && cat "$OUT"/zaviya-kit-rootfs.tar.gz.part-* > rootfs.tar.gz )
+          PYTHONPATH="$KIT_DIR/shared:$KIT_DIR/build/lib" python3 - "$WORK/validate" <<'PY'
+          import sys
+          from pathlib import Path
+          from liuqin_artifacts import inspect_package
+          r = inspect_package(Path(sys.argv[1]))
+          print('OK: inspect_package 通过')
+          for k in ('kernel_release','expanded_bytes','filesystems','root_multiboot_version','root_profile'):
+              print(f'  {k} = {r.get(k)}')
+          PY
+
+      - name: 打包发布件
+        run: |
+          set -euxo pipefail
+          mkdir -p "$OUT/release"
+          cp "$OUT/bundle/boot.img" "$OUT/bundle/installer.img" "$OUT/release/"
+          for p in "$OUT"/zaviya-kit-rootfs.tar.gz.part-*; do cp "$p" "$OUT/release/"; done
+          cp "$OUT"/zaviya-kit-rootfs.tar.gz.sha256 "$OUT/release/" 2>/dev/null || true
+          cp "$OUT"/parts.sha256 "$OUT/release/" 2>/dev/null || true
+          ( cd "$OUT/release" && sha256sum * > SHA256SUMS )
+          ls -l "$OUT/release"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zaviya-kit
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: /mnt/steamos-work/out/release/
+
+      - name: 发布 Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ inputs.release_tag }}" "$OUT"/release/* \
+            --title "Zaviya rootfs + liuqin kit ${{ inputs.release_tag }}" \
+            --notes "Zaviya（SteamOS ARM）sm8550 rootfs + liuqin 7.3.6 内核，kit 安装器三件套。" \
+            || gh release upload "${{ inputs.release_tag }}" "$OUT"/release/* --clobber
