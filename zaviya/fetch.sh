@@ -16,7 +16,7 @@ OUT="${OUT:-$WORK/out}"
 ZAVIYA_BASE="${ZAVIYA_BASE:-https://downloads.zaviyaos.workers.dev/1.5}"
 ZAVIYA_IMAGE="${ZAVIYA_IMAGE:-zaviya-sm8550-1.5.0.img.zst}"
 PART_START="${PART_START:-1050624}"      # p2 起始扇区
-PART_SECTORS="${PART_SECTORS:-19472768}" # p2 扇区数
+PART_SECTORS="${PART_SECTORS:-29472768}" # p2 扇区数（End 30523391 - Start 1050624 + 1）
 
 mkdir -p "$WORK/dl" "$OUT"
 
@@ -43,8 +43,13 @@ fi
 ROOTFS="$OUT/zaviya-rootfs.ext4"
 log "流式切出 root 分区：start=$PART_START sectors=$PART_SECTORS"
 rm -f "$ROOTFS"
+# dd 读够 count 就先退出，zstd 会拿到 SIGPIPE —— 只看 dd 自己的状态
+set +e +o pipefail
 zstd -dc "$WORK/dl/$ZAVIYA_IMAGE" \
   | dd of="$ROOTFS" bs=512 skip="$PART_START" count="$PART_SECTORS" conv=sparse status=none
+RC=${PIPESTATUS[1]}
+set -e -o pipefail
+[[ "$RC" -eq 0 ]] || die "切分区失败（dd rc=$RC）"
 [[ -s "$ROOTFS" ]] || die "切分区失败"
 [[ "$(stat -c %s "$ROOTFS")" -ge $((PART_SECTORS * 512)) ]] || die "输出大小不足"
 
