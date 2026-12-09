@@ -95,8 +95,16 @@ jobs:
           set -euxo pipefail
           sudo -E bash -c 'set -euo pipefail
             TREE="$WORK/tree"
-            mkdir -p "$TREE/lib/firmware"
-            rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/lib/firmware/"
+            # SteamOS 树里 lib -> usr/lib、usr/lib/firmware 可能又链回 lib/firmware，
+            # 直接 rsync 进去会 "Too many levels of symbolic links"。先把固件目录做成真目录。
+            for d in "$TREE/usr/lib/firmware" "$TREE/lib/firmware"; do
+              if [ -L "$d" ]; then
+                echo "$d -> $(readlink "$d")（替换成真目录）"
+                rm -f "$d"
+              fi
+            done
+            mkdir -p "$TREE/usr/lib/firmware"
+            rsync -aHA --numeric-ids "$WORK/liuqin/firmware/." "$TREE/usr/lib/firmware/"
           '
           sudo -E bash scripts/configure-rootfs.sh
           sudo -E bash bundle/prepare.sh
