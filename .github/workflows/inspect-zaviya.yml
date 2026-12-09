@@ -1,0 +1,44 @@
+name: inspect-zaviya
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "下载基址"
+        required: false
+        default: "https://downloads.zaviyaos.workers.dev/1.5"
+      image:
+        description: "镜像文件名"
+        required: false
+        default: "zaviya-sm8550-1.5.0.img.zst"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 取 SHA256SUMS
+        run: |
+          set -euxo pipefail
+          curl -fsSL --retry 3 -o sums.txt "${{ inputs.base }}/SHA256SUMS" || true
+          head -20 sums.txt || true
+      - name: 取镜像头部并解压
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq zstd gdisk file
+          curl -fsSL --retry 3 -r 0-67108863 -o head.zst "${{ inputs.base }}/${{ inputs.image }}"
+          ls -l head.zst
+          zstd -dc head.zst 2>/dev/null | head -c 268435456 > head.img || true
+          ls -l head.img
+          file head.img
+          sgdisk -p head.img 2>/dev/null | head -30 || true
+          python3 - <<'PY'
+          from pathlib import Path
+          d = Path('head.img').read_bytes()
+          print('size', len(d), 'gpt', d[512:520])
+          for needle in (b'ANDROID!', b'PARTLABEL', b'userdata', b'steamos'):
+              print(needle, d.find(needle))
+          PY
