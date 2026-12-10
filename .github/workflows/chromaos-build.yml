@@ -104,6 +104,17 @@ jobs:
           mkdir -p "$CHROMA/build/boards"
           cp -a "$GITHUB_WORKSPACE/chromaos/boards/xiaomi-liuqin.yaml" "$CHROMA/build/boards/"
           ls -l "$CHROMA/build/boards"
+          # ESP 里 loader.conf 的 chroma.partlabel 也要跟着走：A 路线和 B 路线共用一个输入。
+          # 填 auto 就把 partlabel 删掉，让 ChromaOS 的 init 自己探（它会试
+          # win_data / Data / userdata / chroma / linux）。
+          if [ -n "${{ inputs.partlabel }}" ]; then
+            if [ "${{ inputs.partlabel }}" = "auto" ]; then
+              sed -i '/^  partlabel:/d' "$DEV/device.yaml"
+            else
+              sed -i "s|^  partlabel: .*|  partlabel: ${{ inputs.partlabel }}|" "$DEV/device.yaml"
+            fi
+          fi
+          grep -n 'partlabel' "$DEV/device.yaml" || echo "device.yaml 没有 partlabel（自动探测）"
           mkdir -p "$DEV/kernel" "$DEV/firmware"
           cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
           cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"
