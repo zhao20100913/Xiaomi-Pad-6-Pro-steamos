@@ -57,6 +57,20 @@ UEFI 那条要自己 fork `document97/uefi-liuqin`（PAT 建 fork 403），所�
 （自动探测名单只有 win_data/Data/userdata/chroma/linux），而安装器建的分区叫
 `lqr_<12位hex>` —— 所以流程里必然有一次「看到名字后重跑」。
 
+## 三·六、A 路线（UEFI，`uefi-liuqin.yml`）
+
+上游 `document97/uefi-liuqin` 只能在自己有写权限的仓库里派 workflow，当前 token 建 fork
+被 403，所以改成**在本仓库直接编**：clone 上游 liuqin 分支（含 5 GB 子模块）→ 用 kit 的
+`fetch-stock-rom.py` 现下原厂 ROM → 从 `vendor_boot.img` 抽 `liuqin-cape.dtb`
+（`scripts/extract-vendor-boot-dtb.py`，6.2 MB，内含 14 个 DTB）→ 用 `images/uefi.elf`
+当 liuqin 厂商模块（`scripts/import-liuqin-binaries.py`）→ `build_uefi.py -d liuqin`。
+
+- run 48661066085 成功：`Mu-liuqin.img`（sha256 `9e9bcb5d…`）、`SILICIUM_UEFI.fd`；
+- 产物是加密 7z（密码 = 派工作流时的 `artifact_password`，默认 `liuqin-uefi-local`），
+  retention 14 天，**没有进 Release**（里面有 Xiaomi/Qualcomm 二进制）；
+- 上机步骤见 `docs/chromaos-uefi-install.md`：`fastboot boot Mu-liuqin.img`（只进内存，
+  不写分区）→ UniXNU 菜单 → ESP 上的 systemd-boot → ChromaOS。
+
 ## 四、悬而未决
 
 | 项 | 说明 |
