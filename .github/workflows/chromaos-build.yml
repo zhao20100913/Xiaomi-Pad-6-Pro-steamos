@@ -59,7 +59,9 @@ jobs:
           for r in ChromaOS build firmware docs; do
             git clone --depth 1 "https://github.com/Project-ChromaOS/$r.git" "$CHROMA/$r"
           done
-          ls "$CHROMA"
+          mkdir -p "$CHROMA/build/boards"
+          cp "$GITHUB_WORKSPACE/chromaos/boards/xiaomi-liuqin.yaml" "$CHROMA/build/boards/"
+          ls "$CHROMA/build/boards"
 
       - name: 取 kernel-out
         run: |
