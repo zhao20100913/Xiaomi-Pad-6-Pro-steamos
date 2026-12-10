@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gdisk e2fsprogs mtools dosfstools zstd xz-utils \
+          sudo apt-get install -y -qq gdisk e2fsprogs mtools dosfstools zstd xz-utils qemu-utils \
             python3 python3-yaml python3-zstandard unzip rsync curl cpio file
           sudo mkdir -p "$WORK" "$KERNEL_DIR" "$CHROMA"
           sudo chown -R "$(id -u):$(id -g)" "$WORK"
