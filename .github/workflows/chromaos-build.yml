@@ -78,6 +78,8 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           bash scripts/fetch-runtime.sh
           bash firmware/fetch-wifi.sh
+          # 底包里 nfa765 这类目录的权限是 0，先放开再复制
+          sudo chmod -R a+rX "$WORK/liuqin/firmware"
           rm -rf "$WORK/firmware-pool"
           cp -a "$WORK/liuqin/firmware" "$WORK/firmware-pool"
           du -sh "$WORK/firmware-pool"
