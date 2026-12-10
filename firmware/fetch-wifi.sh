@@ -38,13 +38,21 @@ fetch_one m3.bin "$SHA_m3"
 fetch_one regdb.bin "$SHA_regdb"
 chmod 0644 "$OUT"/*
 
-for rev in hw2.1; do
-  mkdir -p "$DEST/ath11k/WCN6855/$rev"
-  cp -f "$OUT"/* "$DEST/ath11k/WCN6855/$rev/"
-done
-mkdir -p "$DEST/updates/ath11k/WCN6855/hw2.0" "$DEST/updates/ath11k/WCN6855/hw2.1"
-cp -f "$OUT"/* "$DEST/updates/ath11k/WCN6855/hw2.0/"
-cp -f "$OUT"/* "$DEST/updates/ath11k/WCN6855/hw2.1/"
+# hw2.1 常常是指向 hw2.0 的软链；目录（如 nfa765）不要 cp。只复制普通文件。
+copy_files() {
+  local src="$1" dst="$2"
+  mkdir -p "$dst"
+  if [[ "$(readlink -f "$dst")" == "$(readlink -f "$src")" ]]; then
+    log "跳过 $dst（与 $src 同一目录）"; return 0
+  fi
+  local f
+  for f in "$src"/*; do
+    [[ -f "$f" ]] && cp -f "$f" "$dst/" || true
+  done
+}
+copy_files "$OUT" "$DEST/ath11k/WCN6855/hw2.1"
+copy_files "$OUT" "$DEST/updates/ath11k/WCN6855/hw2.0"
+copy_files "$OUT" "$DEST/updates/ath11k/WCN6855/hw2.1"
 
 for f in regulatory.db regulatory.db.p7s; do
   [[ -s "$DEST/$f" ]] || warn "缺少 $f（应来自上游 v0.6.0 底包）"
