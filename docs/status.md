@@ -1,4 +1,4 @@
-# 状态与风险（2026-12-05 更新）
+# 状态与风险（2026-12-10 更新）
 
 ## 已跑通（GitHub Actions 实测）
 
@@ -63,3 +63,20 @@ initramfs 里的关键固件：
 
 - 刷回上游 v0.6.0 `boot.img`（`fastboot flash boot_a`）。
 - 平板上 `sudo bash device/stage-steamos.sh --rollback` 把 `linux_root`/`linux_home` 名字换回。
+
+## ChromaOS / FydeOS（2026-12-10 新增）
+
+| 项 | 事实 |
+| --- | --- |
+| Release | [v0.7.0-chromaos-liuqin](https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/tag/v0.7.0-chromaos-liuqin) |
+| 镜像 | `fydeos.img.gz` 1,646,951,021 B（20 GiB 稀疏盘，loopback） |
+| ESP | `esp.tar.zst`：loader.conf + Image 55,302,656 B + initrd 258,457 B + dtb 134,067 B |
+| 固件 | `firmware.tar.zst` 27,539,360 B（白名单：GPU/DSP/WCN6855/BT/触控/法规库） |
+| 模块 | `modules.tar.zst` 4.7 MiB（kit 7.3.6，531 个 .ko） |
+| 用户态 | FydeOS v23.1 Preview1 VMware ARM64（官方 vmdk） |
+| 启动方式 | systemd-boot → `chroma.partlabel=win_data`、`chroma.img=/chroma-liuqin/fydeos.img`、`chroma.rootpart=3` |
+
+关键约束：FydeOS 的 ROOT-A 只有 2.59 GiB，实测余量 560 MiB —— 固件必须按白名单
+打包，整池 912 MiB 会 ENOSPC。
+
+**还没上机。** 上机前要先确认平板上的 ESP 与 `win_data` 分区位置。
