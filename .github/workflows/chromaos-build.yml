@@ -155,6 +155,9 @@ jobs:
         run: |
           set -euxo pipefail
           cd "$GITHUB_WORKSPACE"
+          # out/ 是 image 步骤用 sudo 建的，属主是 root，先把这个子目录拿回来。
+          sudo mkdir -p "$WORK/out/abl"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK/out/abl"
           OUT="$WORK/out/abl" KERNEL_DIR="$KERNEL_DIR" WORK="$WORK" \
             PARTLABEL="${{ inputs.partlabel }}" IMGPATH="${{ inputs.imgpath }}" \
             bash chromaos/make-boot-img.sh
