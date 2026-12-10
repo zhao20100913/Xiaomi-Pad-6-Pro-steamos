@@ -47,7 +47,10 @@ copy_files() {
   fi
   local f
   for f in "$src"/*; do
-    [[ -f "$f" ]] && cp -f "$f" "$dst/" || true
+    [[ -f "$f" ]] || continue
+    # hw2.1 常常是 hw2.0 的软链，同一个 inode 就别 cp 了（会报 are the same file）。
+    [[ -e "$dst/$(basename "$f")" && "$f" -ef "$dst/$(basename "$f")" ]] && continue
+    cp -f "$f" "$dst/" || true
   done
 }
 copy_files "$OUT" "$DEST/ath11k/WCN6855/hw2.1"

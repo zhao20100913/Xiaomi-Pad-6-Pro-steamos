@@ -80,11 +80,11 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           bash scripts/fetch-runtime.sh
           bash firmware/fetch-wifi.sh
-          # 底包里 nfa765 这类目录的权限是 0，先放开再复制
-          sudo chmod -R a+rX "$WORK/liuqin/firmware"
-          rm -rf "$WORK/firmware-pool"
-          cp -a "$WORK/liuqin/firmware" "$WORK/firmware-pool"
-          du -sh "$WORK/firmware-pool"
+          # 底包里 nfa765 这类条目权限是 0000，不放开的话后面 cp/tar 都会 EACCES。
+          sudo chmod -R a+rX "$WORK/liuqin/firmware" || true
+          stat -c '%U %G %a %n' "$WORK/liuqin/firmware/ath11k/WCN6855/hw2.0/nfa765" \
+            "$WORK/liuqin/firmware/ath11k/WCN6855/hw2.0/nfa765/m3.bin.zst" || true
+          du -sh "$WORK/liuqin/firmware"
 
       - name: 组装设备包
         run: |
@@ -102,7 +102,15 @@ jobs:
           rm -rf /tmp/mod && mkdir -p /tmp/mod
           tar -xf "$KERNEL_DIR/modules/modules.tar" -C /tmp/mod --strip-components=3
           tar -C /tmp/mod -cf - . | zstd -T0 -19 -o "$DEV/kernel/modules.tar.zst"
-          ( cd "$WORK/firmware-pool" && tar -cf - . ) | zstd -T0 -19 -o "$DEV/firmware/firmware.tar.zst"
+          # ROOT-A 只有 2.59 GiB、实测剩 560 MiB，整池固件 912 MiB 塞不进去。
+          bash "$GITHUB_WORKSPACE/scripts/pack-firmware.sh" \
+            "$WORK/liuqin/firmware" "$DEV/firmware/firmware.tar.zst"
+          fwsz=$(stat -c %s "$DEV/firmware/firmware.tar.zst")
+          echo "firmware.tar.zst = $fwsz B"
+          if [ "$fwsz" -gt 400000000 ]; then
+            echo "::error::firmware.tar.zst 超过 400 MB，ROOT-A 只有 560 MiB 余量"
+            exit 1
+          fi
           ls -lh "$DEV/kernel" "$DEV/firmware"
           ( cd "$DEV/firmware" && sha256sum firmware.tar.zst > firmware.manifest )
 
