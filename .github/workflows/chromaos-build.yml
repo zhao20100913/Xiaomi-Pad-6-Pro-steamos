@@ -163,7 +163,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "${{ inputs.release_tag }}" "$WORK"/out/* \
+          # gh release 只收文件：out/esp 是目录，直接上传会 "is a directory" 并且
+          # 连累整步失败（48580896401）。把 ESP 树单独打成一个包再发。
+          rel="$WORK/rel"; rm -rf "$rel"; mkdir -p "$rel"
+          # 镜像实际在 out/chroma-liuqin/ 里，摊平到发布目录。
+          find "$WORK/out" -type f \( -name '*.img.gz' -o -name '*.txt' \) -exec cp -a {} "$rel/" \;
+          ls -lh "$rel"
+          ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
+          cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
+          ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
+          notes="FydeOS v23.1 VMware ARM64 + liuqin kit 内核 7.3.6 + device-xiaomi-liuqin，loopback 镜像。未上机验证。"
+          gh release create "${{ inputs.release_tag }}" "$rel"/* \
             --title "FydeOS/ChromaOS liuqin ${{ inputs.release_tag }}" \
-            --notes "FydeOS VMware ARM64 + liuqin kit 内核算出的 ChromaOS 镜像（loopback ESP）。" \
-            || gh release upload "${{ inputs.release_tag }}" "$WORK"/out/* --clobber
+            --notes "$notes" || true
+          gh release upload "${{ inputs.release_tag }}" "$rel"/* --clobber
