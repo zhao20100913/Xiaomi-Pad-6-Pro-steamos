@@ -65,8 +65,10 @@ jobs:
           vb=$(find /tmp/stock -name vendor_boot.img | head -1)
           ue=$(find /tmp/stock -name uefi.elf | head -1)
           echo "vendor_boot=$vb uefi=$ue"
+          # 解包后的路径带 ROM 版本目录，统一摊到 /tmp/stock/ 给后面步骤用。
+          cp "$ue" /tmp/stock/uefi.elf
           python3 "$GITHUB_WORKSPACE/scripts/extract-vendor-boot-dtb.py" "$vb" /tmp/stock/liuqin-cape.dtb
-          ls -lh /tmp/stock/liuqin-cape.dtb "$ue"
+          ls -lh /tmp/stock/liuqin-cape.dtb /tmp/stock/uefi.elf
 
       - name: 取 UEFI 源码（含子模块）
         run: |
