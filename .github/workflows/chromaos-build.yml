@@ -173,7 +173,18 @@ jobs:
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
           ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
           notes="FydeOS v23.1 VMware ARM64 + liuqin kit 内核 7.3.6 + device-xiaomi-liuqin，loopback 镜像。未上机验证。"
-          gh release create "${{ inputs.release_tag }}" "$rel"/* \
-            --title "FydeOS/ChromaOS liuqin ${{ inputs.release_tag }}" \
-            --notes "$notes" || true
-          gh release upload "${{ inputs.release_tag }}" "$rel"/* --clobber
+          # 先建 release（已存在就跳过），再逐个上传并重试：1.5 GB 的镜像偶尔会被
+          # GitHub 网关 504 打断，一次失败不该让整步红（48583328624）。
+          gh release view "${{ inputs.release_tag }}" >/dev/null 2>&1 \
+            || gh release create "${{ inputs.release_tag }}" --title "FydeOS/ChromaOS liuqin ${{ inputs.release_tag }}" --notes "$notes"
+          fail=0
+          for f in "$rel"/*; do
+            ok=0
+            for i in 1 2 3; do
+              if gh release upload "${{ inputs.release_tag }}" "$f" --clobber; then ok=1; break; fi
+              echo "上传重试 $f（第 $i 次）"; sleep 20
+            done
+            [ "$ok" = 1 ] || { echo "::error::$f 上传失败"; fail=1; }
+          done
+          gh release view "${{ inputs.release_tag }}" --json name,url,assets
+          exit $fail
