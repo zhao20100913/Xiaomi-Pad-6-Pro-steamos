@@ -19,6 +19,8 @@ KERNEL_DIR="${KERNEL_DIR:-$WORK/kernel}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UPSTREAM_BOOT="${UPSTREAM_BOOT:-$WORK/boot/upstream-boot.img}"
 BOOT_TEMPLATE_URL="${BOOT_TEMPLATE_URL:-https://github.com/yzddmr6/xiaomipad-6pro-mainline/releases/download/v0.6.0/boot.img}"
+# 默认写 kit 自己的 bootargs；ChromaOS 那条 ABL 路线要换成它自己的 cmdline。
+BOOTARGS_FILE="${BOOTARGS_FILE:-$ROOT/kit/native-bootargs.txt}"
 
 need_cmd dtc; need_cmd fdtoverlay; need_cmd python3
 for c in dtc fdtoverlay; do command -v "$c" >/dev/null || die "缺少 $c（apt install device-tree-compiler）"; done
@@ -52,7 +54,7 @@ print(f'upstream dtb: {len(dtb)} bytes at {offsets[4]}')
 PY
 
 log "1/4 生成 cmdline 覆盖层（/chosen/bootargs）"
-python3 - "$ROOT/kit/native-bootargs.txt" "$WORK/dtb/cmdline-overlay.dts" <<'PY'
+python3 - "$BOOTARGS_FILE" "$WORK/dtb/cmdline-overlay.dts" <<'PY'
 import json, sys
 from pathlib import Path
 cmd = Path(sys.argv[1]).read_text().strip()

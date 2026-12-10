@@ -25,6 +25,14 @@ on:
         description: "非空则发布 Release"
         required: false
         default: ""
+      partlabel:
+        description: "ABL 路线：镜像所在分区的 GPT PARTNAME（安装器建的是 lqr_<12位hex>）"
+        required: false
+        default: "chroma"
+      imgpath:
+        description: "ABL 路线：镜像在分区里的路径"
+        required: false
+        default: "/chroma-liuqin/fydeos.img"
 
 permissions:
   contents: write
@@ -46,7 +54,7 @@ jobs:
         run: |
           set -euxo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gdisk e2fsprogs mtools dosfstools zstd xz-utils qemu-utils \
+          sudo apt-get install -y -qq gdisk e2fsprogs mtools dosfstools zstd xz-utils qemu-utils device-tree-compiler \
             python3 python3-yaml python3-zstandard unzip rsync curl cpio file
           sudo mkdir -p "$WORK" "$KERNEL_DIR" "$CHROMA"
           sudo chown -R "$(id -u):$(id -g)" "$WORK"
@@ -142,6 +150,15 @@ jobs:
             --mode "${{ inputs.mode }}" \
             --size-gb "${{ inputs.size_gb }}" \
             --out "$WORK/out" 2>&1 | tail -40
+
+      - name: 合成 ABL boot.img（B 路线，不依赖 UEFI）
+        run: |
+          set -euxo pipefail
+          cd "$GITHUB_WORKSPACE"
+          OUT="$WORK/out/abl" KERNEL_DIR="$KERNEL_DIR" WORK="$WORK" \
+            PARTLABEL="${{ inputs.partlabel }}" IMGPATH="${{ inputs.imgpath }}" \
+            bash chromaos/make-boot-img.sh
+          ls -lh "$WORK/out/abl"
 
       - name: 产物
         run: |
