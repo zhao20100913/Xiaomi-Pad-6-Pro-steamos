@@ -1,0 +1,47 @@
+os_label: FydeOS
+device:
+  vendor: xiaomi
+  codename: liuqin
+  name: Xiaomi liuqin
+  soc: sm8475
+  gpu_profile: qcom-adreno
+boot:
+  uefi: boot/uefi.img
+  kernel: kernel/Image
+  dtb: kernel/sm8475-xiaomi-liuqin.dtb
+  esp_subdir: chroma-liuqin
+  image_relpath: /chroma-liuqin/fydeos.img
+  partlabel: win_data
+  rootpart: 3
+  timeout: 3
+  cmdline:
+  - cpuidle.governor=teo
+  early_modules: []
+  drm_wait_paths:
+  - /dev/dri/renderD128
+kernel:
+  repo: Project-ChromaOS/linux-chromaos
+  version: 7.4.0-chroma
+  modules: kernel/modules.tar.zst
+  firmware: firmware/firmware.tar.zst
+  prune_old_modules: true
+features:
+  crostini_bridge: true
+android:
+  dri_devices:
+  - - 226
+    - 0
+    - /dev/dri/card0
+  - - 226
+    - 1
+    - /dev/dri/card1
+chrome:
+  remove_flags:
+  - --disable-features=FallbackToSWIfGLES3NotSupported
+  - --remote-debugging-port=9229
+  add_flags:
+  - --ignore-gpu-blocklist
+  - --enable-gpu-rasterization
+overlays:
+  rootfs: rootfs-overlay
+  state: state-overlay
