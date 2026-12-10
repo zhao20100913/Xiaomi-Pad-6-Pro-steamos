@@ -1,4 +1,4 @@
-os_label: FydeOS
+os_label: FydeOS 23.1
 device:
   vendor: xiaomi
   codename: liuqin
@@ -6,7 +6,7 @@ device:
   soc: sm8475
   gpu_profile: qcom-adreno
 boot:
-  uefi: boot/uefi.img
+  bootmgr: systemd-boot
   kernel: kernel/Image
   dtb: kernel/sm8475-xiaomi-liuqin.dtb
   esp_subdir: chroma-liuqin
@@ -21,7 +21,7 @@ boot:
   - /dev/dri/renderD128
 kernel:
   repo: Project-ChromaOS/linux-chromaos
-  version: 7.4.0-chroma
+  version: 7.3.6-liuqin-fedora-g6456425f8a7d
   modules: kernel/modules.tar.zst
   firmware: firmware/firmware.tar.zst
   prune_old_modules: true

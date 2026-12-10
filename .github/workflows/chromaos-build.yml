@@ -1,0 +1,152 @@
+name: chromaos-build
+
+# 按 Project ChromaOS 的移植手册给 liuqin 出第一版 FydeOS 镜像：
+#   官方 FydeOS VMware ARM64(.vmdk) + 我们的内核/DTB/模块/固件 + device-xiaomi-liuqin
+on:
+  workflow_dispatch:
+    inputs:
+      fydeos_url:
+        description: "FydeOS VMware ARM64 压缩包 URL"
+        required: false
+        default: "https://download.fydeos.io/v23.1/FydeOS-VMWare-v23.1-Preview1-arm64-com.zip"
+      kernel_run:
+        description: "kernel-out 所在运行"
+        required: true
+        default: "47496537649"
+      mode:
+        description: "loopback / raw / both"
+        required: false
+        default: "loopback"
+      size_gb:
+        description: "镜像大小 GiB"
+        required: false
+        default: "20"
+      release_tag:
+        description: "非空则发布 Release"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  WORK: /mnt/chroma
+  KERNEL_DIR: /mnt/chroma/kernel
+  CHROMA: /mnt/chroma/ws
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdisk e2fsprogs mtools dosfstools zstd xz-utils \
+            python3 python3-yaml python3-zstandard unzip rsync curl cpio file
+          sudo mkdir -p "$WORK" "$KERNEL_DIR" "$CHROMA"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h /
+
+      - name: 取 ChromaOS 工作区
+        run: |
+          set -euxo pipefail
+          mkdir -p "$CHROMA"
+          for r in ChromaOS build firmware docs; do
+            git clone --depth 1 "https://github.com/Project-ChromaOS/$r.git" "$CHROMA/$r"
+          done
+          ls "$CHROMA"
+
+      - name: 取 kernel-out
+        run: |
+          set -euxo pipefail
+          id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ inputs.kernel_run }}/artifacts" \
+            | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='kernel-out'][0])")
+          curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/k.zip
+          unzip -q -o /tmp/k.zip -d "$KERNEL_DIR"
+          ls -l "$KERNEL_DIR" | head
+
+      - name: 填固件池（上游 v0.6.0 + WCN6855）
+        run: |
+          set -euxo pipefail
+          cd "$GITHUB_WORKSPACE"
+          bash scripts/fetch-runtime.sh
+          bash firmware/fetch-wifi.sh
+          rm -rf "$WORK/firmware-pool"
+          cp -a "$WORK/liuqin/firmware" "$WORK/firmware-pool"
+          du -sh "$WORK/firmware-pool"
+
+      - name: 组装设备包
+        run: |
+          set -euxo pipefail
+          DEV="$CHROMA/device-xiaomi-liuqin"
+          rm -rf "$DEV"; cp -a "$GITHUB_WORKSPACE/chromaos/device-xiaomi-liuqin" "$DEV"
+          mkdir -p "$DEV/kernel" "$DEV/firmware"
+          cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
+          cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"
+          rm -rf /tmp/mod && mkdir -p /tmp/mod
+          tar -xf "$KERNEL_DIR/modules/modules.tar" -C /tmp/mod --strip-components=3
+          tar -C /tmp/mod -cf - . | zstd -T0 -19 -o "$DEV/kernel/modules.tar.zst"
+          ( cd "$WORK/firmware-pool" && tar -cf - . ) | zstd -T0 -19 -o "$DEV/firmware/firmware.tar.zst"
+          ls -lh "$DEV/kernel" "$DEV/firmware"
+          ( cd "$DEV/firmware" && sha256sum firmware.tar.zst > firmware.manifest )
+
+      - name: 取 FydeOS VMware 镜像
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 5 --retry-all-errors -o "$WORK/fydeos.zip" "${{ inputs.fydeos_url }}"
+          ls -lh "$WORK/fydeos.zip"
+          mkdir -p "$WORK/fydeos"
+          unzip -q -o "$WORK/fydeos.zip" -d "$WORK/fydeos"
+          find "$WORK/fydeos" -maxdepth 2 -type f -printf '%p %s\n' | head -10
+
+      - name: 校验设备包
+        run: |
+          set -euxo pipefail
+          cd "$CHROMA/build"
+          ./compile.sh BOARD=xiaomi-liuqin TASK=validate --workspace "$CHROMA" 2>&1 | tail -20
+
+      - name: 构建镜像
+        run: |
+          set -euxo pipefail
+          VMDK=$(find "$WORK/fydeos" -type f \( -name '*.vmdk' -o -name '*.ova' -o -name '*.img' \) | head -1)
+          [ -n "$VMDK" ] || { echo "压缩包里没有 vmdk/ova/img"; find "$WORK/fydeos" | head -20; exit 1; }
+          echo "VMWARE=$VMDK"
+          cd "$CHROMA/build"
+          sudo ./compile.sh BOARD=xiaomi-liuqin TASK=image \
+            --workspace "$CHROMA" \
+            --vmware "$VMDK" \
+            --mode "${{ inputs.mode }}" \
+            --size-gb "${{ inputs.size_gb }}" \
+            --out "$WORK/out" 2>&1 | tail -40
+
+      - name: 产物
+        run: |
+          set -euxo pipefail
+          find "$WORK/out" -maxdepth 3 -printf '%y %p %s\n' | head -30
+          du -sh "$WORK/out" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chromaos-liuqin
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: /mnt/chroma/out/**
+
+      - name: 发布 Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ inputs.release_tag }}" "$WORK"/out/* \
+            --title "FydeOS/ChromaOS liuqin ${{ inputs.release_tag }}" \
+            --notes "FydeOS VMware ARM64 + liuqin kit 内核算出的 ChromaOS 镜像（loopback ESP）。" \
+            || gh release upload "${{ inputs.release_tag }}" "$WORK"/out/* --clobber
