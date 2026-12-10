@@ -1,0 +1,45 @@
+name: stock-inventory
+
+# 拉原厂 fastboot ROM，只做「里面有什么」的盘点：给 UEFI/ChromaOS 那两条路确认
+# vendor_boot.img、uefi 相关镜像在不在。不改任何东西。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  KIT_REPO: https://github.com/wkai343/liuqin-linux-kit.git
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: 取 kit 并下载 ROM
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 "$KIT_REPO" kit-src
+          cd kit-src
+          sudo mkdir -p /mnt/rom && sudo chown -R "$(id -u):$(id -g)" /mnt/rom
+          python3 build/scripts/fetch-stock-rom.py --out /mnt/rom/images --cache /mnt/rom/downloads
+      - name: 盘点
+        run: |
+          set -euxo pipefail
+          ls -lh /mnt/rom/images
+          tgz=$(find /mnt/rom/downloads -name '*.tgz' | head -1)
+          echo "tgz=$tgz"
+          tar -tzf "$tgz" | grep -E 'images/' | head -60
+      - name: 上传 vendor_boot 与 uefi 候选
+        run: |
+          set -euxo pipefail
+          mkdir -p out
+          tgz=$(find /mnt/rom/downloads -name '*.tgz' | head -1)
+          tar -xzf "$tgz" -C out --wildcards '*/images/vendor_boot.img' '*/images/uefi*' '*/images/dtbo.img' 2>/dev/null || true
+          find out -type f -printf '%p %s\n' | head -20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-inventory
+          if-no-files-found: warn
+          retention-days: 7
+          path: out/**
