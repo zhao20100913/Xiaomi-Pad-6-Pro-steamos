@@ -1,0 +1,96 @@
+name: chroma-probe
+
+# 一次性勘察：FydeOS VMware 镜像的分区到底多大、ROOT-A 还剩多少空间、
+# liuqin 白名单固件压出来多少 —— 用来决定 firmware.tar.zst 能塞多少进 ROOT-A。
+# 只读，不改任何东西，出结果就删。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-utils unzip zstd xz-utils gdisk e2fsprogs file
+          sudo mkdir -p /mnt/steamos-work
+          sudo chown -R "$(id -u):$(id -g)" /mnt/steamos-work
+          df -h /
+
+      - name: 取 FydeOS
+        run: |
+          set -euxo pipefail
+          curl -fL --retry 5 --retry-all-errors -o /tmp/fydeos.zip \
+            "https://download.fydeos.io/v23.1/FydeOS-VMWare-v23.1-Preview1-arm64-com.zip"
+          mkdir -p /tmp/fy
+          unzip -q -o /tmp/fydeos.zip -d /tmp/fy
+          find /tmp/fy -maxdepth 2 -type f -printf '%p %s\n'
+          VMDK=$(find /tmp/fy -name '*.vmdk' | head -1)
+          echo "VMDK=$VMDK"
+          qemu-img info "$VMDK"
+          qemu-img convert -f vmdk -O raw "$VMDK" /tmp/chroma.raw
+          ls -lh /tmp/chroma.raw
+          du -h --apparent-size /tmp/chroma.raw
+
+      - name: 分区表
+        run: |
+          set -euxo pipefail
+          sudo losetup -fP --show /tmp/chroma.raw
+          dev=$(losetup -j /tmp/chroma.raw | cut -d: -f1 | head -1)
+          echo "loop=$dev"
+          sudo lsblk -o NAME,LABEL,SIZE,FSTYPE "$dev" || true
+          echo "=== sfdisk ==="
+          sudo sfdisk -d "$dev" || true
+          echo "=== blkid ==="
+          for p in "$dev"p*; do sudo blkid "$p" || true; done
+
+      - name: ROOT-A 空间
+        run: |
+          set -euxo pipefail
+          dev=$(losetup -j /tmp/chroma.raw | cut -d: -f1 | head -1)
+          root=""
+          for p in "$dev"p*; do
+            lbl=$(sudo lsblk -no LABEL "$p" 2>/dev/null | tr -d ' ')
+            echo "$p label=[$lbl]"
+            [[ "$lbl" == "ROOT-A" ]] && root="$p"
+          done
+          [ -n "$root" ] || { echo "没有 ROOT-A"; sudo lsblk -o NAME,LABEL,SIZE "$dev"; exit 1; }
+          sudo mkdir -p /mnt/root
+          sudo mount -o ro "$root" /mnt/root
+          echo "=== df ROOT-A ==="
+          df -h /mnt/root
+          df -B1 /mnt/root
+          echo "=== 现有 /lib/firmware 体积 ==="
+          sudo du -sh /mnt/root/lib/firmware 2>/dev/null || echo 无
+          sudo du -sh /mnt/root/lib/modules 2>/dev/null || echo 无
+          echo "=== 顶层目录 ==="
+          sudo ls /mnt/root
+          sudo umount /mnt/root
+
+      - name: 白名单固件体积
+        run: |
+          set -euxo pipefail
+          bash scripts/fetch-runtime.sh
+          bash firmware/fetch-wifi.sh
+          echo "=== 整池 ==="
+          du -sh "$WORK/liuqin/firmware" 2>/dev/null || du -sh /mnt/steamos-work/liuqin/firmware
+          echo "=== 白名单清单 ==="
+          DRY_LIST=1 bash scripts/pack-firmware.sh /mnt/steamos-work/liuqin/firmware /tmp/fw.tar.zst
+        env:
+          WORK: /mnt/steamos-work
+
+      - name: 白名单打包
+        run: |
+          set -euxo pipefail
+          bash scripts/pack-firmware.sh /mnt/steamos-work/liuqin/firmware /tmp/fw.tar.zst
+          ls -lh /tmp/fw.tar.zst
+          echo "=== 顶层目录各自体积（决定还能砍什么）==="
+          sudo du -sh /mnt/steamos-work/liuqin/firmware/* 2>/dev/null | sort -h | tail -20 || true
