@@ -1,0 +1,120 @@
+name: uefi-liuqin
+
+# A 路线：给 liuqin 编 Mu-Silicium UEFI（document97/uefi-liuqin 的 liuqin 平台）。
+#
+# 为什么不在上游仓库跑：workflow_dispatch 只能在自己有写权限的仓库里派；当前 token
+# 建 fork 被 403。这里直接 clone 上游（含子模块）来编，输入自己从原厂 ROM 现取，
+# 不把 Xiaomi/Qualcomm 的二进制放进仓库。
+#
+# 输入来源与原厂 ROM 盘点一致：kit 的 fetch-stock-rom.py 下 ROM → tgz 里取
+# images/vendor_boot.img（抽 liuqin-cape.dtb）与 images/uefi.elf（当 vendor 模块）。
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "EDK II target"
+        type: choice
+        options: ["DEBUG", "RELEASE"]
+        default: "DEBUG"
+      artifact_password:
+        description: "产物 7z 密码（里面是厂商二进制，保持加密）"
+        type: string
+        default: "liuqin-uefi-local"
+      kit_repo:
+        description: "取 ROM 用的 kit 仓库"
+        type: string
+        default: "https://github.com/wkai343/liuqin-linux-kit.git"
+
+permissions:
+  contents: read
+
+env:
+  UEFI_REPO: https://github.com/document97/uefi-liuqin.git
+  UEFI_BRANCH: liuqin
+  TARGET: ${{ inputs.target }}
+  ARTIFACT_PASSWORD: ${{ inputs.artifact_password }}
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: 环境
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git python3 python3-pip p7zip-full device-tree-compiler \
+            build-essential uuid-dev nasm iasl acpica-tools gcc-aarch64-linux-gnu
+          df -h /
+
+      - name: 取原厂 ROM 并抽出 UEFI 需要的两样东西
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 "${{ inputs.kit_repo }}" kit-src
+          cd kit-src
+          sudo mkdir -p /mnt/rom && sudo chown -R "$(id -u):$(id -g)" /mnt/rom
+          python3 build/scripts/fetch-stock-rom.py --out /mnt/rom/images --cache /mnt/rom/downloads
+          tgz=$(find /mnt/rom/downloads -name '*.tgz' | head -1)
+          echo "tgz=$tgz"
+          tar -tzf "$tgz" > /tmp/rom-list.txt
+          grep -E 'images/(vendor_boot\.img|uefi\.elf)$' /tmp/rom-list.txt
+          mkdir -p /tmp/stock
+          tar -xzf "$tgz" -C /tmp/stock --wildcards '*/images/vendor_boot.img' '*/images/uefi.elf'
+          vb=$(find /tmp/stock -name vendor_boot.img | head -1)
+          ue=$(find /tmp/stock -name uefi.elf | head -1)
+          echo "vendor_boot=$vb uefi=$ue"
+          python3 "$GITHUB_WORKSPACE/scripts/extract-vendor-boot-dtb.py" "$vb" /tmp/stock/liuqin-cape.dtb
+          ls -lh /tmp/stock/liuqin-cape.dtb "$ue"
+
+      - name: 取 UEFI 源码（含子模块）
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 -b "$UEFI_BRANCH" "$UEFI_REPO" uefi-liuqin
+          cd uefi-liuqin
+          git submodule update --init --recursive --depth 1
+          du -sh . || true
+
+      - name: 依赖
+        working-directory: uefi-liuqin
+        run: |
+          set -euxo pipefail
+          bash ./setup_env.sh -p apt || true
+          python3 -m pip install --break-system-packages -r pip-requirements.txt zstandard
+
+      - name: 放入 stock DTB 与 liuqin 厂商模块
+        working-directory: uefi-liuqin
+        run: |
+          set -euxo pipefail
+          cp /tmp/stock/liuqin-cape.dtb Resources/DTBs/liuqin.dtb
+          ls -lh Resources/DTBs/liuqin.dtb
+          python3 scripts/import-liuqin-binaries.py --uefi-elf /tmp/stock/uefi.elf
+          sed -i 's/^\(  BINARIES_DEVICE *= *\)pong$/\1liuqin/' Platforms/Xiaomi/liuqinPkg/liuqin.dsc
+          grep -n 'BINARIES_DEVICE  ' Platforms/Xiaomi/liuqinPkg/liuqin.dsc
+
+      - name: 编译
+        working-directory: uefi-liuqin
+        run: |
+          set -euxo pipefail
+          python3 build_uefi.py -d liuqin -r "$TARGET"
+
+      - name: 收集并加密
+        run: |
+          set -euxo pipefail
+          out=/tmp/uefi-out
+          mkdir -p "$out"
+          cp uefi-liuqin/Mu-liuqin.img "$out/"
+          cp "uefi-liuqin/Build/liuqinPkg/${TARGET}_CLANGPDB/FV/SILICIUM_UEFI.fd" "$out/" || true
+          [ -f uefi-liuqin/Binaries/liuqin/manifest.json ] \
+            && cp uefi-liuqin/Binaries/liuqin/manifest.json "$out/binaries-manifest.json" || true
+          ( cd "$out" && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt )
+          mkdir -p /tmp/upload
+          7z a -t7z -mx=9 -mhe=on "-p${ARTIFACT_PASSWORD}" /tmp/upload/liuqin-uefi.7z "$out"/* > /dev/null
+          7z t "-p${ARTIFACT_PASSWORD}" /tmp/upload/liuqin-uefi.7z | tail -3
+          ls -lh /tmp/upload/liuqin-uefi.7z
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: liuqin-uefi-${{ inputs.target }}
+          path: /tmp/upload/liuqin-uefi.7z
+          compression-level: 0
+          retention-days: 14
