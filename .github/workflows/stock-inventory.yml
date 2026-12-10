@@ -29,7 +29,8 @@ jobs:
           ls -lh /mnt/rom/images
           tgz=$(find /mnt/rom/downloads -name '*.tgz' | head -1)
           echo "tgz=$tgz"
-          tar -tzf "$tgz" | grep -E 'images/' | head -60
+          tar -tzf "$tgz" > /tmp/list.txt 2>/dev/null || true
+          grep -E 'images/' /tmp/list.txt | head -60 || true
       - name: 上传 vendor_boot 与 uefi 候选
         run: |
           set -euxo pipefail
