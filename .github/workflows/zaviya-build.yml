@@ -89,6 +89,7 @@ jobs:
           rm -rf "$WORK/liuqin/modules"; install -d "$WORK/liuqin/modules"
           tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=3
           bash scripts/fetch-runtime.sh
+          bash firmware/fetch-wifi.sh
 
       - name: 换内核模块/固件并做契约改造
         run: |

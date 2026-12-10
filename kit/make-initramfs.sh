@@ -65,7 +65,14 @@ if [[ -d "$FW" ]]; then
       copy_fw "$rel"
     fi
   done
-  for extra in qcom/sm8475/liuqin/a730_zap.mbn qcom/sm8475/liuqin/adsp.mbn; do
+  # regulatory 在底包顶层，不在 regulatory/ 目录里
+  for f in regulatory.db regulatory.db.p7s; do
+    if [[ -s "$FW/$f" ]]; then
+      mkdir -p "$IR/lib/firmware"
+      cp -a "$FW/$f" "$IR/lib/firmware/$f"
+    fi
+  done
+  for extra in qcom/sm8475/liuqin/a730_zap.mbn qcom/sm8475/liuqin/adsp.mbn ath11k/WCN6855/hw2.0/amss.bin; do
     [[ -e "$IR/lib/firmware/$extra" ]] || warn "initramfs 里没有 $extra"
   done
   log "initramfs 固件: $(du -sh "$IR/lib/firmware" | cut -f1)"

@@ -157,7 +157,9 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 取 liuqin 固件（上游 v0.6.0 底包）
-        run: bash scripts/fetch-runtime.sh
+        run: |
+          bash scripts/fetch-runtime.sh
+          bash firmware/fetch-wifi.sh
 
       - name: 换成 kit 的内核模块
         run: |
