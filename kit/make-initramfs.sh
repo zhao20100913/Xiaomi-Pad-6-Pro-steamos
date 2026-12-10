@@ -72,6 +72,8 @@ if [[ -d "$FW" ]]; then
       cp -a "$FW/$f" "$IR/lib/firmware/$f"
     fi
   done
+  # 底包里个别目录权限是 0000，cp -a 会原样带进来；放开读，别把 cpio 卡死。
+  chmod -R a+rX "$IR/lib/firmware" 2>/dev/null || true
   for extra in qcom/sm8475/liuqin/a730_zap.mbn qcom/sm8475/liuqin/adsp.mbn ath11k/WCN6855/hw2.0/amss.bin; do
     [[ -e "$IR/lib/firmware/$extra" ]] || warn "initramfs 里没有 $extra"
   done

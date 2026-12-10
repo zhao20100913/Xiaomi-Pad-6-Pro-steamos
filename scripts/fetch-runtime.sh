@@ -49,6 +49,14 @@ for d in extract/lib/firmware extract/usr/lib/firmware; do
   cp -a "$WORK/liuqin/$d/." "$WORK/liuqin/firmware/"
 done
 
+# 底包里有些目录（如 ath11k/WCN6855/hw2.0/nfa765）权限是 0000，
+# cp -a 会把 0000 一起搬进下游目录树，之后任何 cp -r / tar 都会 EACCES。
+# 这里在源头统一放开读权限，下游流水线就不用各自兜底。
+for d in firmware modules; do
+  [[ -d "$WORK/liuqin/$d" ]] || continue
+  chmod -R a+rX "$WORK/liuqin/$d" 2>/dev/null || true
+done
+
 KVER="$(ls "$WORK/liuqin/modules" 2>/dev/null | head -1)"
 [[ -n "$KVER" ]] || die "没抠出内核模块（底包布局变了？）"
 log "内核: $KVER；模块 $(find "$WORK/liuqin/modules" -name '*.ko*' | wc -l) 个；固件 $(find "$WORK/liuqin/firmware" -type f | wc -l) 个"
