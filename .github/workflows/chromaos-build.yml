@@ -89,6 +89,11 @@ jobs:
           set -euxo pipefail
           DEV="$CHROMA/device-xiaomi-liuqin"
           rm -rf "$DEV"; cp -a "$GITHUB_WORKSPACE/chromaos/device-xiaomi-liuqin" "$DEV"
+          # 上游 build 仓只带 xiaomi-piano 的板级配方；liuqin 的在我们仓库里，
+          # 不铺进去 compile.sh 会直接 Unknown board。
+          mkdir -p "$CHROMA/build/boards"
+          cp -a "$GITHUB_WORKSPACE/chromaos/boards/xiaomi-liuqin.yaml" "$CHROMA/build/boards/"
+          ls -l "$CHROMA/build/boards"
           mkdir -p "$DEV/kernel" "$DEV/firmware"
           cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
           cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"

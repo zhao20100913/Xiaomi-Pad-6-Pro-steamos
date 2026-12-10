@@ -1,0 +1,35 @@
+board: xiaomi-liuqin
+name: Xiaomi Pad 6 Pro
+vendor: xiaomi
+codename: liuqin
+soc: sm8475
+
+# 设备包在本仓库的 chromaos/device-xiaomi-liuqin；chromaos-build.yml 会把它
+# 铺到 $CHROMA/device-xiaomi-liuqin（dir 必须与 CI 里的目录名一致）。
+# 上游 Project-ChromaOS 还没有 liuqin 设备仓，所以 url 指回本仓库。
+device_repo:
+  url: https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos.git
+  branch: main
+  dir: device-xiaomi-liuqin
+
+# 内核不在这里编：直接用 kit 7.3.6 三件套里 kernel-out 的 Image/DTB/modules，
+# 与 device.yaml 的 kernel.version 保持一致（模块 prune 按这个版本号保留）。
+kernel:
+  repo: Project-ChromaOS/linux-chromaos
+  branch: main
+  version: 7.3.6-liuqin-fedora-g6456425f8a7d
+  dtb: qcom/sm8475-xiaomi-liuqin.dtb
+  fragments: []
+
+uefi:
+  repo: UEFI-ChromaOS
+  branch: main
+  type: systemd-boot
+  artifact_hint: uefi.img
+
+firmware_sets:
+- common/regulatory
+
+image:
+  default_mode: loopback
+  default_size_gb: 20
