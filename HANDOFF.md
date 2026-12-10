@@ -40,6 +40,23 @@ chroma.rootpart=3` —— 即 **ESP 上的 systemd-boot 起内核，镜像文件
 已从中抽出 `liuqin-cape.dtb`（6.44 MB，**里面是 14 个串联的 DTB**，ABL 按
 msm-id/board-id 选一个）。
 
+## 三·五、B 路线（ABL，绕开 UEFI）
+
+UEFI 那条要自己 fork `document97/uefi-liuqin`（PAT 建 fork 403），所以先用平板自己的 ABL：
+
+- `chromaos/make-boot-img.sh` → `chroma-boot.img`（kit 内核 Image + ChromaOS initrd +
+  带 msm-id/board-id 的 ABL DTB，cmdline 里有 `chroma.partlabel/chroma.img/chroma.rootpart`）；
+- 已发布进 v0.7.0：`chroma-boot.img`(20,078,592 B)、`liuqin-abl.dtb`、`chroma-bootargs.txt`、
+  `initrd-chroma.img`；
+- **kit 安装器装不了这份镜像**：`installer/liuqin_gui/multiboot.py:37` 校验 rootfs 里的
+  native-root 引导绑定契约，`engine.py:34` 材料写死三件套。只能当分区工具用；
+- 完整步骤见 `docs/chromaos-abl-install.md`（分区分区 → 记 PARTNAME → 按名字重出 boot.img
+  → Rec 里铺镜像 → 刷 `linux_boot`）。
+
+**坑**：`PARTLABEL` 必须是构建期输入，因为 ChromaOS 的 init 只按精确 GPT 名找宿分区
+（自动探测名单只有 win_data/Data/userdata/chroma/linux），而安装器建的分区叫
+`lqr_<12位hex>` —— 所以流程里必然有一次「看到名字后重跑」。
+
 ## 四、悬而未决
 
 | 项 | 说明 |
