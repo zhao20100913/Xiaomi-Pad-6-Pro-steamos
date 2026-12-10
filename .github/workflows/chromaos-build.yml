@@ -187,7 +187,7 @@ jobs:
           # 连累整步失败（48580896401）。把 ESP 树单独打成一个包再发。
           rel="$WORK/rel"; rm -rf "$rel"; mkdir -p "$rel"
           # 镜像实际在 out/chroma-liuqin/ 里，摊平到发布目录。
-          find "$WORK/out" -type f \( -name '*.img.gz' -o -name '*.txt' \) -exec cp -a {} "$rel/" \;
+          find "$WORK/out" -type f \( -name '*.img.gz' -o -name '*.img' -o -name '*.dtb' -o -name '*.txt' \) -exec cp -a {} "$rel/" \;
           ls -lh "$rel"
           ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
