@@ -31,10 +31,23 @@ done
 [[ -n "$REL" ]] || die "模块目录里没有 <kernel.release>/ 子目录"
 log "模块 release: $REL"
 
+log "模块树诊断：$(du -sh "$M" | cut -f1)，$(find "$M" -type f | wc -l) 个文件"
+for d in "$M/$REL"/*; do
+  [[ -e "$d" || -L "$d" ]] || continue
+  if [[ -L "$d" ]]; then
+    log "  $(basename "$d"): 软链 → $(readlink "$d")"
+  else
+    log "  $(basename "$d"): $(du -sh "$d" | cut -f1)，$(find "$d" -type f 2>/dev/null | wc -l) 个文件"
+  fi
+done
+
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/usr/lib/modules"
+# build/source 是内核源码树的入口（有时是软链、有时是实体目录）。实体目录会有
+# 十万级头文件，把 modules.tar 撑到 GB 级、manifest 超过契约的 4 MiB 上限。
 cp -a "$M/." "$STAGE/usr/lib/modules/"
+rm -rf "$STAGE/usr/lib/modules/$REL/build" "$STAGE/usr/lib/modules/$REL/source"
 # 别把已有的包文件也塞进 tar（重复层）
 rm -f "$STAGE/usr/lib/modules/modules.tar" \
       "$STAGE/usr/lib/modules/modules.manifest" \
@@ -46,8 +59,11 @@ rm -f "$STAGE/usr/lib/modules/modules.tar" \
 find "$STAGE/usr/lib/modules" -type d -exec chmod 0755 {} +
 find "$STAGE/usr/lib/modules" -type f -exec chmod 0644 {} +
 
-( cd "$STAGE" && find usr/lib/modules -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum ) \
-  > "$M/modules.manifest"
+# 契约上限：modules.manifest ≤ 4 MiB，且必须和装进树里的文件逐一对上，
+# 所以登记「清洗后 STAGE 里的全部文件」而不是只挑 .ko。
+( cd "$STAGE" && find usr/lib/modules -type f -print0 \
+    | LC_ALL=C sort -z | xargs -0 sha256sum ) > "$M/modules.manifest"
+log "manifest: $(wc -l < "$M/modules.manifest") 条，$(du -h "$M/modules.manifest" | cut -f1)"
 tar -C "$STAGE" --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
   -cf "$M/modules.tar" usr/lib/modules
 
