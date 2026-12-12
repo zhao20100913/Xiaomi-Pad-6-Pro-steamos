@@ -10,6 +10,10 @@ on:
         description: "liuqin-linux-kit 提交"
         required: false
         default: "4142bd5829048612daf828180d919181b603a689"
+      release_tag:
+        description: "非空则把 kernel-out 发成 Release 资产（artifact 只有 7 天）"
+        required: false
+        default: ""
 
 permissions:
   contents: write
