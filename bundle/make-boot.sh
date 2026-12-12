@@ -16,7 +16,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BOOT_TEMPLATE_URL="${BOOT_TEMPLATE_URL:-https://github.com/yzddmr6/xiaomipad-6pro-mainline/releases/download/v0.6.0/boot.img}"
 
 need_cmd cpio; need_cmd gzip; need_cmd python3
-[[ -r "$OUT/bundle/native-root.contract" ]] || die "缺少 contract（先跑 bundle/prepare.sh）"
+# 安装器会往 ramdisk 里注入 etc/liuqin-boot-target 绑定；手工刷的救援 boot 没有它，
+# bundle/init 会退回按 PARTNAME=linux_root / LABEL=LIUQIN_ROOT 找根，所以 contract 可选。
+if [[ -r "$OUT/bundle/native-root.contract" ]]; then
+  HAVE_CONTRACT=1
+else
+  HAVE_CONTRACT=0
+  warn "没有 native-root.contract，按 PARTNAME/LABEL 找根"
+fi
 [[ -r "$KIT_DIR/device/boot/boot-target-v1.sh" ]] || die "缺少 kit 的 boot-target-v1.sh"
 [[ -r "$OUT/liuqin-abl.dtb" ]] || die "缺少 ABL DTB（先跑 kit/make-dtb.sh）"
 
@@ -35,7 +42,7 @@ printf 'persistent\n'      > "$IB/etc/liuqin-storage-mode"
 printf 'native-updatable\n' > "$IB/etc/liuqin-root-profile"
 printf '1\n'               > "$IB/etc/liuqin-multiboot"
 printf 'ext4\n'            > "$IB/etc/liuqin-filesystems"
-install -m 0644 "$OUT/bundle/native-root.contract" "$IB/etc/liuqin-native-root.contract"
+[[ "$HAVE_CONTRACT" == 1 ]] && install -m 0644 "$OUT/bundle/native-root.contract" "$IB/etc/liuqin-native-root.contract"
 install -m 0644 "$KIT_DIR/device/boot/boot-target-v1.sh" "$IB/usr/lib/liuqin/boot-target-v1.sh"
 chmod 0755 "$IB/usr/lib/liuqin/boot-target-v1.sh"
 
