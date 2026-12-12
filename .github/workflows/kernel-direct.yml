@@ -87,6 +87,11 @@ jobs:
           install -m 0644 linux/arch/arm64/boot/Image "$RUNNER_TEMP/kernel-out/Image"
           install -m 0644 linux/arch/arm64/boot/dts/qcom/sm8475-xiaomi-liuqin.dtb "$RUNNER_TEMP/kernel-out/liuqin.dtb"
           cp -a modroot/lib/modules/. "$RUNNER_TEMP/kernel-out/modules/"
+          # 下游（zaviya/chromaos）按 steamos-kit 的布局找 modules.tar，
+          # 成员是 usr/lib/modules/<rel>/…，strip 3 层就是 <rel>/。
+          mkdir -p "$RUNNER_TEMP/mpkg/usr/lib"
+          cp -a modroot/lib/modules "$RUNNER_TEMP/mpkg/usr/lib/modules"
+          tar -C "$RUNNER_TEMP/mpkg" -cf "$RUNNER_TEMP/kernel-out/modules.tar" usr
           ls "$RUNNER_TEMP/kernel-out/modules" | head -1 > "$RUNNER_TEMP/kernel-out/kernel.release"
           cat "$RUNNER_TEMP/kernel-out/kernel.release"
           du -sh "$RUNNER_TEMP/kernel-out"
