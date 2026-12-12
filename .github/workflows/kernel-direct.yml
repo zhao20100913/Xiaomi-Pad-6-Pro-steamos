@@ -113,7 +113,9 @@ jobs:
           tar -C kernel-out -cf - . | zstd -T0 -19 -o kernel-out.tar.zst
           sha256sum kernel-out.tar.zst > kernel-out.tar.zst.sha256
           ls -lh kernel-out.tar.zst
-          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" \
+          gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1 \
+            || gh release create "$tag" -R "${{ github.repository }}" \
             --title "liuqin kernel-out $tag" \
             --notes "liuqin-linux-kit Linux 7.3.6 的 Image + liuqin.dtb + modules.tar + kernel.release（供 bin 下游复用，不过期）"
-          gh release upload "$tag" kernel-out.tar.zst kernel-out.tar.zst.sha256 --clobber
+          gh release upload "$tag" kernel-out.tar.zst kernel-out.tar.zst.sha256 \
+            -R "${{ github.repository }}" --clobber
