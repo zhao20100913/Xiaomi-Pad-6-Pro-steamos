@@ -12,7 +12,7 @@ on:
         default: "4142bd5829048612daf828180d919181b603a689"
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   KIT_REPO: https://github.com/wkai343/liuqin-linux-kit.git
@@ -95,3 +95,21 @@ jobs:
           compression-level: 0
           retention-days: 7
           path: ${{ runner.temp }}/kernel-out/
+
+      # artifact 只保留 7 天，过期后 zaviya/chromaos 这些下游全挂（2026-12-12 就栽过一次）。
+      # 有 release_tag 就把产物发成 Release 资产，下游用 kernel_release 输入直接拿。
+      - name: 发布到 Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          tag="${{ inputs.release_tag }}"
+          cd "$RUNNER_TEMP"
+          tar -C kernel-out -cf - . | zstd -T0 -19 -o kernel-out.tar.zst
+          sha256sum kernel-out.tar.zst > kernel-out.tar.zst.sha256
+          ls -lh kernel-out.tar.zst
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" \
+            --title "liuqin kernel-out $tag" \
+            --notes "liuqin-linux-kit Linux 7.3.6 的 Image + liuqin.dtb + modules.tar + kernel.release（供 bin 下游复用，不过期）"
+          gh release upload "$tag" kernel-out.tar.zst kernel-out.tar.zst.sha256 --clobber
