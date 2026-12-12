@@ -1,0 +1,124 @@
+name: zaviya-bootimg
+
+# 只出 boot.img（不进 rootfs、不打 3 件套、不做 install_package 自检）。
+#
+# 用途：平板上的 Zaviya 根文件系统已经装好了，只需要换一个能正确 switch_root、
+# 并且把日志画在屏上的 boot.img。整条流程 10 分钟左右，比全量包快得多。
+#
+# init 是 bundle/init：没有安装器注入的 boot-target 时会按 PARTNAME=linux_root /
+# LABEL=LIUQIN_ROOT 找根（真机上这两个都对得上）。
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run:
+        description: "kernel-out 所在运行"
+        required: false
+        default: "48979001327"
+      kernel_release:
+        description: "非空则从该 Release 取内核（推荐，不过期）"
+        required: false
+        default: ""
+      visible_console:
+        description: "1=去掉 quiet 与 simplefb 黑名单，日志画屏上"
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+
+env:
+  WORK: /mnt/work
+  KERNEL_DIR: /mnt/work/kernel
+  OUT: /mnt/work/out
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler cpio gzip zstd curl python3 rsync
+          sudo mkdir -p "$WORK"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          df -h /
+
+      - name: 取内核
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          if [ -n "${{ inputs.kernel_release }}" ]; then
+            cd "$RUNNER_TEMP"
+            gh release download "${{ inputs.kernel_release }}" -R "${{ github.repository }}" \
+              -p 'kernel-out.tar.zst*' -D .
+            sha256sum -c kernel-out.tar.zst.sha256
+            mkdir -p "$KERNEL_DIR"
+            zstd -dc kernel-out.tar.zst | tar -xf - -C "$KERNEL_DIR"
+          else
+            id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ inputs.kernel_run }}/artifacts" \
+              | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='kernel-out'][0])")
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/k.zip
+            unzip -q -o /tmp/k.zip -d "$KERNEL_DIR"
+          fi
+          ls -l "$KERNEL_DIR"
+
+      - name: 取 kit（busybox / DTB 模板 / boot-target 脚本）
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 https://github.com/wkai343/liuqin-linux-kit.git "$WORK/kit-src"
+
+      - name: 固件池（initramfs 早探测要用）
+        run: |
+          set -euxo pipefail
+          cd "$GITHUB_WORKSPACE"
+          bash scripts/fetch-runtime.sh
+          bash firmware/fetch-wifi.sh
+          sudo chmod -R a+rX "$WORK/liuqin/firmware" 2>/dev/null || true
+          du -sh "$WORK/liuqin/firmware"
+
+      - name: 可见 console 的 bootargs
+        if: inputs.visible_console == '1'
+        run: |
+          set -euxo pipefail
+          sed -e 's/initcall_blacklist=simplefb_driver_init//' \
+              -e 's/\bquiet\b//' \
+              -e 's/drm_client_lib.active=//' \
+              "$GITHUB_WORKSPACE/kit/native-bootargs.txt" \
+            | tr -s ' ' ' ' > "$WORK/visible-bootargs.txt"
+          grep -q 'loglevel=' "$WORK/visible-bootargs.txt" \
+            || echo -n ' loglevel=7 systemd.show_status=true' >> "$WORK/visible-bootargs.txt"
+          cat "$WORK/visible-bootargs.txt"
+
+      - name: 打 boot.img
+        run: |
+          set -euxo pipefail
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p "$OUT/bundle"
+          export KIT_DIR="$WORK/kit-src"
+          if [ "${{ inputs.visible_console }}" = "1" ]; then
+            export BOOTARGS_FILE="$WORK/visible-bootargs.txt"
+          fi
+          bash kit/make-dtb.sh
+          bash kit/make-initramfs.sh        # 取静态 busybox
+          bash bundle/make-boot.sh
+          ls -lh "$OUT/bundle/boot.img"
+          sha256sum "$OUT/bundle/boot.img" | tee "$OUT/bundle/boot.img.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zaviya-bootimg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: |
+            /mnt/work/out/bundle/boot.img
+            /mnt/work/out/bundle/boot.img.sha256
+            /mnt/work/out/liuqin-abl.dtb
+            /mnt/work/visible-bootargs.txt
