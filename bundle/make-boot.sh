@@ -45,10 +45,11 @@ if [[ -d "$FW" ]]; then
   for rel in qcom/sm8475 ath11k/WCN6855 novatek qca regulatory; do
     [[ -e "$FW/$rel" ]] || continue
     mkdir -p "$IB/lib/firmware/$(dirname "$rel")"
-    cp -a "$FW/$rel" "$IB/lib/firmware/$(dirname "$rel")/"
+    cp -a "$FW/$rel" "$IB/lib/firmware/$(dirname "$rel")/" 2>/dev/null \
+      || warn "部分固件不可读（跳过）: $rel"
   done
   for f in qcom/a730_zap.mbn qcom/a730_sqe.fw qcom/gmu_gen70000.bin regulatory.db regulatory.db.p7s; do
-    [[ -e "$FW/$f" ]] && { mkdir -p "$IB/lib/firmware/$(dirname "$f")"; cp -a "$FW/$f" "$IB/lib/firmware/$f"; }
+    [[ -e "$FW/$f" ]] && { mkdir -p "$IB/lib/firmware/$(dirname "$f")"; cp -a "$FW/$f" "$IB/lib/firmware/$f" 2>/dev/null || true; }
   done
   log "initramfs 固件: $(du -sh "$IB/lib/firmware" | cut -f1)"
 fi
