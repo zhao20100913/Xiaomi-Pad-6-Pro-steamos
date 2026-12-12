@@ -1,0 +1,48 @@
+name: kernel-publish
+
+# 把某次运行里已经编好的 kernel-out 工件转存成 Release 资产（不复编内核，约 2 分钟）。
+# 用途：kernel-out 工件 7 天就过期，而下游 zaviya/chromaos 需要长期可用的内核。
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "含 kernel-out 工件的运行 id"
+        required: true
+        default: "48979001327"
+      release_tag:
+        description: "发布到这个 tag"
+        required: true
+        default: "v0.2.1-kernel-out-7.3.6"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: 取工件并发布
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP"
+          id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ inputs.run_id }}/artifacts" \
+            | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='kernel-out'][0])")
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o kernel-out.zip
+          mkdir -p kernel-out && unzip -q -o kernel-out.zip -d kernel-out
+          cat kernel-out/kernel.release
+          tar -C kernel-out -cf - . | zstd -T0 -19 -o kernel-out.tar.zst
+          sha256sum kernel-out.tar.zst > kernel-out.tar.zst.sha256
+          ls -lh kernel-out.tar.zst
+          tag="${{ inputs.release_tag }}"
+          gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1 \
+            || gh release create "$tag" -R "${{ github.repository }}" \
+                 --title "liuqin kernel-out $tag" \
+                 --notes "liuqin-linux-kit Linux 7.3.6 的 Image + liuqin.dtb + modules.tar + kernel.release（不过期，供下游 kernel_release 输入使用）"
+          gh release upload "$tag" kernel-out.tar.zst kernel-out.tar.zst.sha256 \
+            -R "${{ github.repository }}" --clobber
