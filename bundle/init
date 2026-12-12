@@ -77,5 +77,18 @@ if [ ! -x /newroot/sbin/init ] && [ ! -x /newroot/usr/lib/systemd/systemd ]; the
   say "rootfs 里没有 init；进 shell"; exec /bin/sh
 fi
 say "switch_root → /sbin/init"
-$BB umount /proc /sys 2>/dev/null || true
-exec $BB switch_root /newroot /sbin/init
+# busybox switch_root 要清空旧根，旧根里残留挂载点就放弃并把控制权交回来；
+# 日志里的表现是 SWITCH_RETURNED → init 退场 → 无 console 的黑屏。
+# 真机日志（2026-12-12）确认就是这条：/dev 没搬走。
+$BB mkdir -p /newroot/dev /newroot/proc /newroot/sys
+if ! $BB mount --move /dev /newroot/dev 2>/dev/null; then
+  $BB umount /dev/pts 2>/dev/null || true
+  $BB umount /dev 2>/dev/null || true
+fi
+$BB mount --move /proc /newroot/proc 2>/dev/null || $BB umount /proc 2>/dev/null || true
+$BB mount --move /sys  /newroot/sys  2>/dev/null || $BB umount /sys  2>/dev/null || true
+say "挂载点已归位，切根"
+$BB switch_root /newroot /sbin/init || {
+  say "switch_root 失败（返回 $?），停在这里方便看屏幕日志"
+  exec /bin/sh
+}
