@@ -135,7 +135,11 @@ jobs:
           cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
           cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"
           rm -rf /tmp/mod && mkdir -p /tmp/mod
-          tar -xf "$KERNEL_DIR/modules/modules.tar" -C /tmp/mod --strip-components=3
+          if [ -f "$KERNEL_DIR/modules/modules.tar" ]; then
+            tar -xf "$KERNEL_DIR/modules/modules.tar" -C /tmp/mod --strip-components=3
+          else
+            cp -a "$KERNEL_DIR/modules/." /tmp/mod/
+          fi
           tar -C /tmp/mod -cf - . | zstd -T0 -19 -o "$DEV/kernel/modules.tar.zst"
           # ROOT-A 只有 2.59 GiB、实测剩 560 MiB，整池固件 912 MiB 塞不进去。
           bash "$GITHUB_WORKSPACE/scripts/pack-firmware.sh" \
