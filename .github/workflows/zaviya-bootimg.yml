@@ -22,9 +22,13 @@ on:
         description: "1=去掉 quiet 与 simplefb 黑名单，日志画屏上"
         required: false
         default: "1"
+      release_tag:
+        description: "非空则把 boot.img 发成 Release 资产"
+        required: false
+        default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   WORK: /mnt/work
@@ -110,6 +114,21 @@ jobs:
           bash bundle/make-boot.sh
           ls -lh "$OUT/bundle/boot.img"
           sha256sum "$OUT/bundle/boot.img" | tee "$OUT/bundle/boot.img.sha256"
+
+      - name: 发布到 Release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          cd "$OUT/bundle"
+          tag="${{ inputs.release_tag }}"
+          gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1 \
+            || gh release create "$tag" -R "${{ github.repository }}" \
+                 --title "Zaviya liuqin boot $tag" \
+                 --notes "只换 boot_a 用的 boot.img：修好 switch_root（/dev 不搬走导致 SWITCH_RETURNED）+ 屏上可见日志（去掉 quiet/simplefb 黑名单）。rootfs 不用重装。"
+          gh release upload "$tag" boot.img boot.img.sha256 \
+            -R "${{ github.repository }}" --clobber
 
       - uses: actions/upload-artifact@v4
         with:
