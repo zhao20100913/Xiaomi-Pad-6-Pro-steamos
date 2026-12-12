@@ -113,7 +113,14 @@ jobs:
         run: |
           set -euxo pipefail
           rm -rf "$WORK/liuqin/modules"; install -d "$WORK/liuqin/modules"
-          tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=3
+          # steamos-kit 的模块产物是 modules.tar（成员 usr/lib/modules/<rel>/…）；
+          # kernel-direct 直接给 modules/<rel>/ 目录树。两种都认。
+          if [ -f "$KERNEL_DIR/modules/modules.tar" ]; then
+            tar -xf "$KERNEL_DIR/modules/modules.tar" -C "$WORK/liuqin/modules" --strip-components=3
+          else
+            cp -a "$KERNEL_DIR/modules/." "$WORK/liuqin/modules/"
+          fi
+          ls "$WORK/liuqin/modules" | head -3
           bash scripts/fetch-runtime.sh
           bash firmware/fetch-wifi.sh
 
