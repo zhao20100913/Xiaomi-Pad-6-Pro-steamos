@@ -10,9 +10,13 @@ on:
         required: false
         default: "https://download.fydeos.io/v23.1/FydeOS-VMWare-v23.1-Preview1-arm64-com.zip"
       kernel_run:
-        description: "kernel-out 所在运行"
-        required: true
+        description: "kernel-out 所在运行（kernel_release 为空时才用）"
+        required: false
         default: "47496537649"
+      kernel_release:
+        description: "非空则从该 Release 取 kernel-out.tar.zst（artifact 只有 7 天）"
+        required: false
+        default: ""
       mode:
         description: "loopback / raw / both"
         required: false
@@ -72,14 +76,26 @@ jobs:
           ls "$CHROMA/build/boards"
 
       - name: 取 kernel-out
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
-          id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ inputs.kernel_run }}/artifacts" \
-            | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='kernel-out'][0])")
-          curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/k.zip
-          unzip -q -o /tmp/k.zip -d "$KERNEL_DIR"
+          if [ -n "${{ inputs.kernel_release }}" ]; then
+            # Release 资产不会过期，优先用这个。
+            cd "$RUNNER_TEMP"
+            gh release download "${{ inputs.kernel_release }}" \
+              -R "${{ github.repository }}" -p 'kernel-out.tar.zst*' -D .
+            sha256sum -c kernel-out.tar.zst.sha256
+            mkdir -p "$KERNEL_DIR"
+            zstd -dc kernel-out.tar.zst | tar -xf - -C "$KERNEL_DIR"
+          else
+            id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ inputs.kernel_run }}/artifacts" \
+              | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='kernel-out'][0])")
+            curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/k.zip
+            unzip -q -o /tmp/k.zip -d "$KERNEL_DIR"
+          fi
           ls -l "$KERNEL_DIR" | head
 
       - name: 填固件池（上游 v0.6.0 + WCN6855）
