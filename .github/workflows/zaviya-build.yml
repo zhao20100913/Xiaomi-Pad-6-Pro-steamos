@@ -14,6 +14,10 @@ on:
         description: "rec-installer 所在运行"
         required: true
         default: "47660804540"
+      kernel_release:
+        description: "非空则从该 Release 取 kernel-out.tar.zst（artifact 只有 7 天，过期就用这个）"
+        required: false
+        default: ""
       release_tag:
         description: "非空则发布 Release"
         required: false
@@ -56,9 +60,31 @@ jobs:
           git clone --depth 1 https://github.com/wkai343/liuqin-linux-kit.git "$KIT_DIR"
 
       - name: 取 kernel-out 与 installer.img
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
-          for spec in "kernel-out:${{ inputs.kernel_run }}:$KERNEL_DIR" "rec-installer:${{ inputs.installer_run }}:/mnt/steamos-work/rec-installer"; do
+          # 内核优先从 Release 拿：artifact 7 天就过期，下游会莫名其妙挂在这。
+          if [ -n "${{ inputs.kernel_release }}" ]; then
+            cd "$RUNNER_TEMP"
+            gh release download "${{ inputs.kernel_release }}" \
+              -R "${{ github.repository }}" -p 'kernel-out.tar.zst*' -D .
+            sha256sum -c kernel-out.tar.zst.sha256
+            mkdir -p "$KERNEL_DIR"
+            zstd -dc kernel-out.tar.zst | tar -xf - -C "$KERNEL_DIR"
+            cd - >/dev/null
+          else
+          for spec in "kernel-out:${{ inputs.kernel_run }}:$KERNEL_DIR"; do
+            name=${spec%%:*}; rest=${spec#*:}; run=${rest%%:*}; dest=${rest#*:}
+            id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/runs/$run/artifacts" \
+              | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='$name'][0])")
+            curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/$name.zip
+            mkdir -p "$dest" && unzip -q -o /tmp/$name.zip -d "$dest"
+          done
+          fi
+          for spec in "rec-installer:${{ inputs.installer_run }}:/mnt/steamos-work/rec-installer"; do
             name=${spec%%:*}; rest=${spec#*:}; run=${rest%%:*}; dest=${rest#*:}
             id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
               "https://api.github.com/repos/${{ github.repository }}/actions/runs/$run/artifacts" \
