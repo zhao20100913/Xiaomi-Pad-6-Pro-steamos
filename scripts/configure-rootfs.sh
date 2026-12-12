@@ -66,6 +66,28 @@ for unit in steamos-update.service atomupd.service atomupd-daemon.service rauc.s
 done
 CHROOT
 
+# 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
+# 我们这条流程没有那个服务 —— 不补的话 DRM 起来后面板全黑（开机 logo 灰 → 黑屏）。
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+install -m 0755 "$REPO_ROOT/scripts/liuqin-backlight.sh" "$TREE/usr/local/bin/liuqin-backlight"
+install -d "$TREE/etc/systemd/system"
+cat > "$TREE/etc/systemd/system/liuqin-backlight.service" <<'UNIT'
+[Unit]
+Description=Turn on the liuqin panel backlight
+After=systemd-udev-trigger.service
+Wants=systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/liuqin-backlight
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target graphical.target
+UNIT
+chroot "$TREE" /bin/bash -c 'systemctl enable liuqin-backlight.service 2>/dev/null || echo "backlight 服务 enable 失败"' || true
+log "已装 liuqin-backlight.service（面板背光）"
+
 if [[ "$ENABLE_SSH" == 1 ]]; then
   chroot "$TREE" /bin/bash -c 'systemctl enable ssh 2>/dev/null || systemctl enable sshd 2>/dev/null || echo "没有 ssh 服务，跳过"' || true
   log "SSH 已尝试启用"
