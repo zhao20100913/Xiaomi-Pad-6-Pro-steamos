@@ -109,6 +109,13 @@ jobs:
           du -sh "$WORK/tree"
           head -5 "$WORK/tree/usr/lib/os-release" 2>/dev/null || head -5 "$WORK/tree/etc/os-release"
 
+      - name: 规范化内核模块包
+        run: |
+          set -euxo pipefail
+          # kernel-direct 只给目录树，这里补成 kit 的 modules.tar/manifest 布局，
+          # 后面的 bundle/prepare.sh 与安装器契约都按那个找。
+          bash scripts/normalize-modules.sh
+
       - name: 内核模块 + 固件
         run: |
           set -euxo pipefail
