@@ -50,7 +50,7 @@ if [[ -d "$FW" ]]; then
     local rel="$1"
     [[ -e "$FW/$rel" ]] || return 0
     mkdir -p "$IR/lib/firmware/$(dirname "$rel")"
-    cp -a "$FW/$rel" "$IR/lib/firmware/$rel"
+    cp -a "$FW/$rel" "$IR/lib/firmware/$rel" 2>/dev/null || warn "跳过着用不了的固件: $rel"
   }
   # GPU / DSP / 触控 / WLAN / BT / 法规库
   for rel in \
@@ -60,7 +60,8 @@ if [[ -d "$FW" ]]; then
       novatek qca regulatory; do
     if [[ -d "$FW/$rel" ]]; then
       mkdir -p "$IR/lib/firmware/$(dirname "$rel")"
-      cp -a "$FW/$rel" "$IR/lib/firmware/$(dirname "$rel")/"
+      cp -a "$FW/$rel" "$IR/lib/firmware/$(dirname "$rel")/" 2>/dev/null \
+        || warn "部分固件不可读（跳过）: $rel"
     else
       copy_fw "$rel"
     fi
@@ -69,7 +70,7 @@ if [[ -d "$FW" ]]; then
   for f in regulatory.db regulatory.db.p7s; do
     if [[ -s "$FW/$f" ]]; then
       mkdir -p "$IR/lib/firmware"
-      cp -a "$FW/$f" "$IR/lib/firmware/$f"
+      cp -a "$FW/$f" "$IR/lib/firmware/$f" 2>/dev/null || true
     fi
   done
   # 底包里个别目录权限是 0000，cp -a 会原样带进来；放开读，别把 cpio 卡死。
