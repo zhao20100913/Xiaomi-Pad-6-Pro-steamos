@@ -54,6 +54,10 @@ done
 # 这里在源头统一放开读权限，下游流水线就不用各自兜底。
 for d in firmware modules; do
   [[ -d "$WORK/liuqin/$d" ]] || continue
+  # 0000 目录用普通 chmod -R 递归时会跳过（读不了就没法往下走），要 sudo。
+  if command -v sudo >/dev/null && sudo -n true 2>/dev/null; then
+    sudo chmod -R a+rX "$WORK/liuqin/$d" 2>/dev/null || true
+  fi
   chmod -R a+rX "$WORK/liuqin/$d" 2>/dev/null || true
 done
 
