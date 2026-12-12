@@ -111,10 +111,25 @@ jobs:
           sudo -E bash bundle/prepare.sh
           sudo chown -R "$(id -u):$(id -g)" "$OUT/bundle"
 
+      - name: 让控制台可见（去掉 quiet 与 simplefb 黑名单）
+        run: |
+          set -euxo pipefail
+          # 黑屏排查期：把内核日志直接画在屏上。kit 的 native-bootargs 里有
+          # quiet 和 initcall_blacklist=simplefb_driver_init，两者一起去掉，
+          # loglevel 拉到 7，这样面板没被 DRM 接管前也能看到字。
+          sed -e 's/initcall_blacklist=simplefb_driver_init//' \
+              -e 's/\bquiet\b//' \
+              -e 's/drm_client_lib.active=//' \
+              "$GITHUB_WORKSPACE/kit/native-bootargs.txt" \
+            | tr -s ' ' ' ' > "$WORK/visible-bootargs.txt"
+          grep -q 'loglevel=' "$WORK/visible-bootargs.txt" \
+            || echo -n ' loglevel=7 systemd.show_status=true' >> "$WORK/visible-bootargs.txt"
+          cat "$WORK/visible-bootargs.txt"
+
       - name: ABL DTB + bundle boot.img
         run: |
           set -euxo pipefail
-          bash kit/make-dtb.sh
+          BOOTARGS_FILE="$WORK/visible-bootargs.txt" bash kit/make-dtb.sh
           bash kit/make-initramfs.sh
           bash bundle/make-boot.sh
 
