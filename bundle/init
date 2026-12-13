@@ -92,6 +92,26 @@ if ! $BB mount --move /dev /newroot/dev 2>/dev/null; then
 fi
 $BB mount --move /proc /newroot/proc 2>/dev/null || $BB umount /proc 2>/dev/null || true
 $BB mount --move /sys  /newroot/sys  2>/dev/null || $BB umount /sys  2>/dev/null || true
+# 黑屏排查：切根前把现场写进 rootfs 的 /var/log，黑屏也能事后读。
+# busybox 的 dmesg/ls 够用；任何一步失败都不影响启动。
+LOGDIR=/newroot/var/log
+if [ -d "$LOGDIR" ]; then
+  {
+    echo "=== liuqin initramfs report $(date -u 2>/dev/null || echo unknown) ==="
+    echo "--- cmdline ---"; cat /proc/cmdline 2>&1
+    echo "--- backlight ---"; ls -l /sys/class/backlight 2>&1
+    for f in /sys/class/backlight/*/brightness /sys/class/backlight/*/max_brightness /sys/class/backlight/*/bl_power; do
+      [ -e "$f" ] && echo "$f=$(cat "$f" 2>&1)"
+    done
+    echo "--- drm ---"; ls -l /sys/class/drm 2>&1
+    for c in /sys/class/drm/card*/status /sys/class/drm/card*/*/status; do
+      [ -e "$c" ] && echo "$c=$(cat "$c" 2>&1)"
+    done
+    echo "--- fb ---"; ls -l /sys/class/graphics 2>&1
+    echo "--- dmesg (tail 4000) ---"; dmesg 2>&1 | tail -n 4000
+  } > "$LOGDIR/liuqin-initramfs.log" 2>&1 || true
+fi
+
 say "mounts moved, switching root"
 say "init=$NEWINIT pid=$$"
 # 真机实测（2026-12-13）：这台机器上 busybox switch_root 即使 exec 成 PID 1 也返回
