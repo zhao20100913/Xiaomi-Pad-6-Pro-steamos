@@ -228,6 +228,8 @@ jobs:
           sudo -E env ROOTFS_PREFIX=zaviya-kit-rootfs bash scripts/pack-rootfs.sh
           sudo chown -R "$(id -u):$(id -g)" "$OUT"
           IIMG=$(find "$WORK/rec-installer" -path '*native-installer*' -name '*.img' -type f | head -1)
+          # 从 Release 回退拿到的 installer.img 是平铺的，没有 native-installer/ 这一层
+          [ -n "$IIMG" ] || IIMG=$(find "$WORK/rec-installer" -name '*.img' -type f | head -1)
           [ -n "$IIMG" ] || { echo "没有安装镜像"; exit 1; }
           cp "$IIMG" "$OUT/bundle/installer.img"
           ls -l "$OUT/bundle"
