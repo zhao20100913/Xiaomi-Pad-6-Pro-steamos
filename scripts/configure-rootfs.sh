@@ -69,7 +69,7 @@ done
 # 用户级也要 mask：steamos-manager.service 是 Type=notify-reload + BusName=com.steampowered.SteamOSManager1，
 # 镜像里没有对应的 root daemon，它会一直"启动中"，把用户会话里所有依赖它的 job 全堵住
 # —— gamescope 因此永远起不来（journal 里连条目都没有）。真机 2026-12-13 已确认。
-for unit in steamos-manager.service; do
+for unit in steamos-manager.service steamos-manager-session-cleanup.service; do
   mkdir -p /etc/systemd/user
   ln -sfn /dev/null "/etc/systemd/user/$unit" 2>/dev/null || true
 done
@@ -137,31 +137,69 @@ else
   warn "没有 $KIT_DIR/device/board-overlay，跳过板级支持包"
 fi
 
-# 桌面会话：本机 gamescope-wayland 起不来（journal 里连条目都没有），没有合成器
-# 接管 → 首帧后 38 秒 DPMS 关面板，表现为「开机动画后黑屏」。
-# sddm 会话优先级：/var/lib/sddm/state.conf 的 [Last] 高于 sddm.conf.d 的 [Autologin]，
-# 两处都得改，只加 drop-in 无效。
+# 桌面会话：真机 2026-12-13 验证 —— 堵死 gamescope 的是用户级 steamos-manager
+# （已在上面的 mask 里解决）和「Steam 客户端没解包」（由 steam-install.service 解决）。
+# 两者处理掉之后 Game Mode 能正常进画面，所以默认会话设成 gamescope-wayland，
+# Plasma 保留为备用（改 sddm 两处即可切回）。
 SDDM_CONF="$TREE/etc/sddm.conf.d/steamos.conf"
 if [[ -f "$SDDM_CONF" ]]; then
-  sed -i -e 's#^Session=gamescope-wayland\.desktop#Session=plasma.desktop#' \
-         -e 's#^Session=/usr/share/wayland-sessions/gamescope-wayland\.desktop#Session=/usr/share/wayland-sessions/plasma.desktop#' \
+  sed -i -e 's#^Session=plasma\.desktop#Session=gamescope-wayland.desktop#' \
+         -e 's#^Session=/usr/share/wayland-sessions/plasma\.desktop#Session=/usr/share/wayland-sessions/gamescope-wayland.desktop#' \
          "$SDDM_CONF"
-  log "sddm steamos.conf → Plasma"
+  log "sddm steamos.conf → Game Mode (gamescope-wayland)"
 fi
 mkdir -p "$TREE/var/lib/sddm" "$TREE/etc/sddm.conf.d"
 STATE="$TREE/var/lib/sddm/state.conf"
 if [[ -f "$STATE" ]]; then
-  sed -i -e 's#^Session=/usr/share/wayland-sessions/gamescope-wayland\.desktop#Session=/usr/share/wayland-sessions/plasma.desktop#' \
-         -e 's#^Session=gamescope-wayland\.desktop#Session=plasma.desktop#' "$STATE"
+  sed -i -e 's#^Session=/usr/share/wayland-sessions/plasma\.desktop#Session=/usr/share/wayland-sessions/gamescope-wayland.desktop#' \
+         -e 's#^Session=plasma\.desktop#Session=gamescope-wayland.desktop#' "$STATE"
 else
-  printf '[Last]\nSession=/usr/share/wayland-sessions/plasma.desktop\nUser=steamos\n' > "$STATE"
+  printf '[Last]\nSession=/usr/share/wayland-sessions/gamescope-wayland.desktop\nUser=steamos\n' > "$STATE"
 fi
-printf '[Autologin]\nUser=steamos\nSession=plasma.desktop\n' > "$TREE/etc/sddm.conf.d/zz-liuqin-plasma.conf"
-if [[ -f "$TREE/usr/share/wayland-sessions/plasma.desktop" ]]; then
-  log "默认会话 = Plasma"
+printf '[Autologin]\nUser=steamos\nSession=gamescope-wayland.desktop\n' > "$TREE/etc/sddm.conf.d/zz-liuqin-session.conf"
+rm -f "$TREE/etc/sddm.conf.d/zz-liuqin-plasma.conf"
+if [[ -f "$TREE/usr/share/wayland-sessions/gamescope-wayland.desktop" ]]; then
+  log "默认会话 = Game Mode (gamescope-wayland)；Plasma 备用"
 else
-  warn "镜像里没有 plasma.desktop，桌面可能仍起不来"
+  warn "镜像里没有 gamescope-wayland.desktop"
 fi
+
+# Steam 客户端：镜像只带了 /usr/lib/steam/steam.tar.zst，没解包到用户目录，
+# gamescope 能出帧但没有任何 UI 可画（亮着的黑屏）。开机解一次即可。
+if [[ -f "$TREE/usr/lib/steam/steam.tar.zst" ]]; then
+  cat > "$TREE/etc/systemd/system/steam-install.service" <<'UNIT'
+[Unit]
+Description=Extract the bundled Steam client into the user's home
+After=local-fs.target
+Before=sddm.service graphical.target
+ConditionPathExists=/usr/lib/steam/steam.tar.zst
+ConditionPathExists=!/home/steamos/.local/share/Steam/steamrtarm64
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1800
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "mkdir -p /home/steamos/.local/share/Steam; /usr/bin/tar --zstd -xf /usr/lib/steam/steam.tar.zst -C /home/steamos/.local/share/Steam; /usr/bin/chown -R 1000:1000 /home/steamos/.local/share/Steam; /usr/bin/touch /home/steamos/.local/share/Steam/.install-complete; /usr/bin/sync"
+
+[Install]
+WantedBy=multi-user.target graphical.target
+UNIT
+  chroot "$TREE" /bin/bash -c 'systemctl enable steam-install.service >/dev/null 2>&1 || true' || true
+  log "已装 steam-install.service（首启解包 Steam 客户端）"
+else
+  log "镜像里没有 /usr/lib/steam/steam.tar.zst，跳过 Steam 解包"
+fi
+
+# 触控：Game Mode 走旋转 shader（KMS 不转平面），而触控上报的是面板原生竖屏坐标，
+# gamescope 又转了一次 → 实际相当于顺时针 90°。用 libinput 校准矩阵抵消：
+# 逆时针 90° = (x,y) → (y, 1-x) = "0 1 0 -1 0 1"。
+# 注意：这是全局规则，Plasma 下触控会多转 90°（Plasma 只是备用会话）。
+cat > "$TREE/etc/udev/rules.d/99-liuqin-touch.rules" <<'UNIT'
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="NVTCapacitiveTouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 1 0 -1 0 1"
+UNIT
+mkdir -p "$TREE/usr/lib/steamos"
+cp "$TREE/etc/udev/rules.d/99-liuqin-touch.rules" "$TREE/usr/lib/steamos/liuqin-touch-game.rules" 2>/dev/null || true
+log "已装触控校准规则（Game Mode）"
 
 # 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
 # 我们这条流程没有那个服务 —— 不补的话 DRM 起来后面板全黑（开机 logo 灰 → 黑屏）。
