@@ -110,6 +110,51 @@ UNIT
 chroot "$TREE" /bin/bash -c 'systemctl enable liuqin-usbnet.service 2>/dev/null || echo "usbnet 服务 enable 失败"' || true
 log "已装 liuqin-usbnet.service（USB 网络调试通道）"
 
+# 板级支持包：kit 的 device/board-overlay（55 个文件）。
+# 里面有充电（liuqin-charge-thermal）、小米电池认证（mipps）、RTC 存取、
+# WLAN/BT MAC 预置、显示策略、存储保护。之前只零散搬了 storage-guard，
+# 所以真机上「充电不可用」。
+if [[ -d "$KIT_DIR/device/board-overlay" ]]; then
+  rsync -aHA --numeric-owner "$KIT_DIR/device/board-overlay/" "$TREE/"
+  chroot "$TREE" /bin/bash -c '
+    for u in liuqin-charge-thermal.service liuqin-mipps-battery-auth.service \
+             liuqin-mipps-auth.path liuqin-display-policy.service \
+             liuqin-rtc-restore.service liuqin-rtc-save.timer \
+             liuqin-wlan-mac.service liuqin-bt-preconfigure.service; do
+      systemctl enable "$u" >/dev/null 2>&1 || true
+    done
+  ' || true
+  log "已铺 kit board-overlay（充电/电池认证/RTC/MAC/显示策略）"
+else
+  warn "没有 $KIT_DIR/device/board-overlay，跳过板级支持包"
+fi
+
+# 桌面会话：本机 gamescope-wayland 起不来（journal 里连条目都没有），没有合成器
+# 接管 → 首帧后 38 秒 DPMS 关面板，表现为「开机动画后黑屏」。
+# sddm 会话优先级：/var/lib/sddm/state.conf 的 [Last] 高于 sddm.conf.d 的 [Autologin]，
+# 两处都得改，只加 drop-in 无效。
+SDDM_CONF="$TREE/etc/sddm.conf.d/steamos.conf"
+if [[ -f "$SDDM_CONF" ]]; then
+  sed -i -e 's#^Session=gamescope-wayland\.desktop#Session=plasma.desktop#' \
+         -e 's#^Session=/usr/share/wayland-sessions/gamescope-wayland\.desktop#Session=/usr/share/wayland-sessions/plasma.desktop#' \
+         "$SDDM_CONF"
+  log "sddm steamos.conf → Plasma"
+fi
+mkdir -p "$TREE/var/lib/sddm" "$TREE/etc/sddm.conf.d"
+STATE="$TREE/var/lib/sddm/state.conf"
+if [[ -f "$STATE" ]]; then
+  sed -i -e 's#^Session=/usr/share/wayland-sessions/gamescope-wayland\.desktop#Session=/usr/share/wayland-sessions/plasma.desktop#' \
+         -e 's#^Session=gamescope-wayland\.desktop#Session=plasma.desktop#' "$STATE"
+else
+  printf '[Last]\nSession=/usr/share/wayland-sessions/plasma.desktop\nUser=steamos\n' > "$STATE"
+fi
+printf '[Autologin]\nUser=steamos\nSession=plasma.desktop\n' > "$TREE/etc/sddm.conf.d/zz-liuqin-plasma.conf"
+if [[ -f "$TREE/usr/share/wayland-sessions/plasma.desktop" ]]; then
+  log "默认会话 = Plasma"
+else
+  warn "镜像里没有 plasma.desktop，桌面可能仍起不来"
+fi
+
 # 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
 # 我们这条流程没有那个服务 —— 不补的话 DRM 起来后面板全黑（开机 logo 灰 → 黑屏）。
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
