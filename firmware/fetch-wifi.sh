@@ -22,13 +22,40 @@ SHA_m3=0c590881870d0e6e98fc7d393ce05690e09287933b1b535e935bf5d98b77713f
 SHA_regdb=e1b774b1feda4cab01f5a26089124059539fc31544ac34129dce45c8ff26d645
 
 mkdir -p "$OUT"
+
+# git.kernel.org 偶发连不上（2026-12-13 直接 134s 超时让整条构建挂掉）。
+# 兜底：从发行版的 linux-firmware 包里抠同样四个文件，先解出整个包缓存在 $WORK/dl。
+apt_pool=""
+apt_extract_deb() {
+  local deb="$WORK/dl/linux-firmware.deb"
+  if [[ ! -s "$deb" ]]; then
+    log "kernel.org 不可用，改用发行版 linux-firmware 包"
+    mkdir -p "$WORK/dl"
+    ( cd "$WORK/dl" && sudo apt-get update -qq && apt-get download linux-firmware ) || return 1
+    mv "$WORK"/dl/linux-firmware_*.deb "$deb" 2>/dev/null || true
+    [[ -s "$deb" ]] || return 1
+  fi
+  if [[ -z "$apt_pool" ]]; then
+    apt_pool="$WORK/dl/linux-firmware-x"
+    rm -rf "$apt_pool"; mkdir -p "$apt_pool"
+    dpkg-deb -x "$deb" "$apt_pool" || return 1
+  fi
+  local src
+  src=$(find "$apt_pool" -path "*/ath11k/WCN6855/hw2.0/$1" | head -1)
+  [[ -n "$src" ]] || return 1
+  cp "$src" "$OUT/$1.tmp"
+}
+
 fetch_one() {
   local f="$1" want="$2"
   if [[ -s "$OUT/$f" ]] && echo "$want  $OUT/$f" | sha256sum -c --quiet - 2>/dev/null; then
     return 0
   fi
   log "下载 $f"
-  curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$OUT/$f.tmp" "$BASE/$f"
+  if ! curl -fL --retry 3 --retry-all-errors --retry-delay 5 -o "$OUT/$f.tmp" "$BASE/$f" 2>/dev/null; then
+    warn "kernel.org 取 $f 失败，试发行版软件包"
+    apt_extract_deb "$f" || { rm -f "$OUT/$f.tmp"; die "两条来源都拿不到 $f"; }
+  fi
   echo "$want  $OUT/$f.tmp" | sha256sum -c -
   mv "$OUT/$f.tmp" "$OUT/$f"
 }
