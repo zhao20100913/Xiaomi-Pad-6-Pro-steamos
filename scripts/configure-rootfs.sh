@@ -237,6 +237,27 @@ mkdir -p "$TREE/usr/lib/steamos"
 printf '%s\n' \
   'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="NVTCapacitiveTouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 1 0 -1 0 1"' \
   > "$TREE/usr/lib/steamos/liuqin-touch-game.rules"
+# Wi-Fi：ath11k 是模块，本流水线从不跑 depmod，udev 可能轮不到它。
+# 这里开机兜底：depmod → modprobe → 把 PCI 设备/模块/dmesg 写进 /var/log/liuqin-wifi.log。
+install -m 0755 "$REPO_ROOT/scripts/liuqin-wifi-bringup.sh" "$TREE/usr/local/bin/liuqin-wifi-bringup"
+cat > "$TREE/etc/systemd/system/liuqin-wifi-bringup.service" <<'UNIT'
+[Unit]
+Description=Bring up liuqin wifi (ath11k) and record diagnostics
+After=systemd-udev-trigger.service
+Wants=systemd-udev-trigger.service
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/liuqin-wifi-bringup
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+chroot "$TREE" /bin/bash -c 'systemctl enable liuqin-wifi-bringup.service >/dev/null 2>&1 || true' || true
+log "已装 liuqin-wifi-bringup（depmod + 主动加载 ath11k + 落盘）"
+
 log "已装 liuqin-touch-mode（Game Mode 用矩阵，Plasma 不校准）"
 
 # 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
