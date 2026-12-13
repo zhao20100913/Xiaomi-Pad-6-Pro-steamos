@@ -83,6 +83,32 @@ UNIT
 chroot "$TREE" /bin/bash -c 'systemctl enable liuqin-bootlog.service 2>/dev/null || true' || true
 log "已装 liuqin-bootlog.service（启动诊断落盘）"
 
+# USB 网络：黑屏时也能 ssh 进去（RNDIS 10.0.0.2 / ECM 10.1.0.2）。
+install -m 0755 "$REPO_ROOT/scripts/liuqin-usbnet.sh" "$TREE/usr/local/bin/liuqin-usbnet"
+cat > "$TREE/etc/systemd/system/liuqin-usbnet.service" <<'UNIT'
+[Unit]
+Description=liuqin USB network gadget (debug channel)
+After=systemd-modules-load.service
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/liuqin-usbnet up
+ExecStop=/usr/local/bin/liuqin-usbnet down
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+# 让 NetworkManager 别去抢这两个接口，否则会 DHCP 掉静态地址
+mkdir -p "$TREE/etc/NetworkManager/conf.d"
+cat > "$TREE/etc/NetworkManager/conf.d/99-liuqin-usb.conf" <<'UNIT'
+[keyfile]
+unmanaged-devices=interface-name:usb0;interface-name:usb1
+UNIT
+chroot "$TREE" /bin/bash -c 'systemctl enable liuqin-usbnet.service 2>/dev/null || echo "usbnet 服务 enable 失败"' || true
+log "已装 liuqin-usbnet.service（USB 网络调试通道）"
+
 # 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
 # 我们这条流程没有那个服务 —— 不补的话 DRM 起来后面板全黑（开机 logo 灰 → 黑屏）。
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
