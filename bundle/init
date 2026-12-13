@@ -94,5 +94,8 @@ $BB mount --move /proc /newroot/proc 2>/dev/null || $BB umount /proc 2>/dev/null
 $BB mount --move /sys  /newroot/sys  2>/dev/null || $BB umount /sys  2>/dev/null || true
 say "mounts moved, switching root"
 say "init=$NEWINIT pid=$$"
-# 必须 exec：busybox 的 switch_root 要在 PID 1 上跑，作为子进程只会打印 Usage。
-exec $BB switch_root /newroot "$NEWINIT"
+# 真机实测（2026-12-13）：这台机器上 busybox switch_root 即使 exec 成 PID 1 也返回
+# 失败（它会校验 NEW_ROOT 必须是一个干净的 mountpoint），PID 1 一退就是静默 panic。
+# 而 `exec chroot` 已被同一台机器验证能把 systemd 拉起来（ZAVIYA 开机动画）：
+#   子进程 chroot 会被 systemd 拒绝（Explicit --user argument ...），必须 exec。
+exec $BB chroot /newroot "$NEWINIT"
