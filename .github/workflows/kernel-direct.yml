@@ -72,6 +72,10 @@ jobs:
           # bootloader 的点亮状态，之后由 DRM 在面板初始化完成后重新点亮；
           # 做成模块时真机表现为「开机动画过后黑屏」。
           cat kit-src/build/kernel/configs/native-display.config >> linux/.config
+          # debian.config 把 ATH11K 从 y 改成 m：kit 的注释是
+          # "Load ath11k after root handoff"——内建会在 rootfs 固件可用之前探测而失败，
+          # 真机表现就是「Wi-Fi 没有设备」。顺带 SM_DISPCC_8450 也设成 y。
+          cat kit-src/build/kernel/configs/debian.config >> linux/.config
           cat kit-src/build/kernel/configs/custom-zram.config >> linux/.config || true
           # 补丁是直接 apply 的，LOCALVERSION_AUTO 会给内核名加 -dirty；固定成干净版本号
           linux/scripts/config --file linux/.config -d LOCALVERSION_AUTO
