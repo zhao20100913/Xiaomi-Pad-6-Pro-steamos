@@ -124,6 +124,17 @@ log "已装 liuqin-usbnet.service（USB 网络调试通道）"
 # 所以真机上「充电不可用」。
 if [[ -d "$KIT_DIR/device/board-overlay" ]]; then
   rsync -aHA --numeric-ids "$KIT_DIR/device/board-overlay/" "$TREE/"
+  # kit 仓库里这些脚本是 0700/0600，安装器契约要求 usr/ 下 0755、etc/ 下 0644（root 属主）。
+  for d in usr/local/bin usr/local/sbin usr/local/libexec; do
+    [[ -d "$TREE/$d" ]] || continue
+    find "$TREE/$d" -type f -exec chmod 0755 {} +
+  done
+  for d in etc/systemd/system etc/udev/rules.d etc/NetworkManager/conf.d usr/share/liuqin; do
+    [[ -d "$TREE/$d" ]] || continue
+    find "$TREE/$d" -type f -exec chmod 0644 {} +
+  done
+  chown -R 0:0 "$TREE/usr/local" "$TREE/usr/share/liuqin" 2>/dev/null || true
+  chown -R 0:0 "$TREE/etc/systemd" "$TREE/etc/udev" "$TREE/etc/NetworkManager" 2>/dev/null || true
   chroot "$TREE" /bin/bash -c '
     for u in liuqin-charge-thermal.service liuqin-mipps-battery-auth.service \
              liuqin-mipps-auth.path liuqin-display-policy.service \
