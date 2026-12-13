@@ -66,6 +66,13 @@ for unit in steamos-update.service atomupd.service atomupd-daemon.service rauc.s
   find /etc/systemd/system -maxdepth 3 -type l -name "$unit" -delete 2>/dev/null || true
   ln -sfn /dev/null "/etc/systemd/system/$unit" 2>/dev/null || true
 done
+# 用户级也要 mask：steamos-manager.service 是 Type=notify-reload + BusName=com.steampowered.SteamOSManager1，
+# 镜像里没有对应的 root daemon，它会一直"启动中"，把用户会话里所有依赖它的 job 全堵住
+# —— gamescope 因此永远起不来（journal 里连条目都没有）。真机 2026-12-13 已确认。
+for unit in steamos-manager.service; do
+  mkdir -p /etc/systemd/user
+  ln -sfn /dev/null "/etc/systemd/user/$unit" 2>/dev/null || true
+done
 CHROOT
 
 # 每次启动后把诊断落盘，黑屏时能事后取证。
