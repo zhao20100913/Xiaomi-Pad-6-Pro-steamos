@@ -67,6 +67,11 @@ jobs:
         run: |
           set -euxo pipefail
           cp kit-src/build/kernel/configs/linux-7.3-preserve.config linux/.config
+          # 这一份不能漏：它把 CONFIG_BACKLIGHT_KTZ8866 从 m 改成 y（内建背光）。
+          # kit 的注释说得很清楚——内建背光会在用户态加载显示时钟控制器之前先关掉
+          # bootloader 的点亮状态，之后由 DRM 在面板初始化完成后重新点亮；
+          # 做成模块时真机表现为「开机动画过后黑屏」。
+          cat kit-src/build/kernel/configs/native-display.config >> linux/.config
           cat kit-src/build/kernel/configs/custom-zram.config >> linux/.config || true
           # 补丁是直接 apply 的，LOCALVERSION_AUTO 会给内核名加 -dirty；固定成干净版本号
           linux/scripts/config --file linux/.config -d LOCALVERSION_AUTO
