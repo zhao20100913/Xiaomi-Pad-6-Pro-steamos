@@ -22,6 +22,10 @@ on:
         description: "非空则发布 Release"
         required: false
         default: ""
+      debug_boot:
+        description: "1=首启停在 multi-user（文本控制台）；0=保留发行版自己的 default.target（图形会话）"
+        required: false
+        default: "1"
 
 permissions:
   contents: write
@@ -39,7 +43,7 @@ jobs:
     timeout-minutes: 300
     env:
       ENABLE_SSH: "1"
-      DEBUG_BOOT: "1"
+      DEBUG_BOOT: ${{ inputs.debug_boot }}
     steps:
       - uses: actions/checkout@v4
 
