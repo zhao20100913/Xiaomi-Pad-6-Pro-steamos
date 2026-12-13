@@ -123,7 +123,12 @@ log "已装 liuqin-usbnet.service（USB 网络调试通道）"
 # WLAN/BT MAC 预置、显示策略、存储保护。之前只零散搬了 storage-guard，
 # 所以真机上「充电不可用」。
 if [[ -d "$KIT_DIR/device/board-overlay" ]]; then
-  rsync -aHA --numeric-ids "$KIT_DIR/device/board-overlay/" "$TREE/"
+  # 排除存储保护策略声明：rootfs 声明 V2 而我们的 boot.img 没声明（version 0），
+  # 契约要求 boot/rootfs 版本一致，否则判「存储保护版本不匹配」。
+  # 我们的存储保护是个 stub，不需要这份策略。
+  rsync -aHA --numeric-ids --exclude 'etc/liuqin-storage-policy' \
+    "$KIT_DIR/device/board-overlay/" "$TREE/"
+  rm -f "$TREE/etc/liuqin-storage-policy"
   # kit 仓库里这些脚本是 0700/0600，安装器契约要求 usr/ 下 0755、etc/ 下 0644（root 属主）。
   for d in usr/local/bin usr/local/sbin usr/local/libexec; do
     [[ -d "$TREE/$d" ]] || continue
