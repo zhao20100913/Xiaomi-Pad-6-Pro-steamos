@@ -133,6 +133,14 @@ if [[ -d "$KIT_DIR/device/board-overlay" ]]; then
     [[ -d "$TREE/$d" ]] || continue
     find "$TREE/$d" -type f -exec chmod 0644 {} +
   done
+  # 契约要求这些位于 etc/ 根下的支持信息必须是 root 拥有的 0644 普通文件
+  # （overlay 里是 0600，安装器会判「根文件系统支持信息无效」）。
+  for f in "$TREE"/etc/liuqin-*; do
+    [[ -f "$f" ]] || continue
+    chmod 0644 "$f"
+    chown 0:0 "$f"
+  done
+  [[ -d "$TREE/etc/liuqin" ]] && { chmod -R 0644 "$TREE/etc/liuqin"; chown -R 0:0 "$TREE/etc/liuqin"; }
   chown -R 0:0 "$TREE/usr/local" "$TREE/usr/share/liuqin" 2>/dev/null || true
   chown -R 0:0 "$TREE/etc/systemd" "$TREE/etc/udev" "$TREE/etc/NetworkManager" 2>/dev/null || true
   chroot "$TREE" /bin/bash -c '
