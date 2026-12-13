@@ -123,7 +123,7 @@ log "已装 liuqin-usbnet.service（USB 网络调试通道）"
 # WLAN/BT MAC 预置、显示策略、存储保护。之前只零散搬了 storage-guard，
 # 所以真机上「充电不可用」。
 if [[ -d "$KIT_DIR/device/board-overlay" ]]; then
-  rsync -aHA --numeric-owner "$KIT_DIR/device/board-overlay/" "$TREE/"
+  rsync -aHA --numeric-ids "$KIT_DIR/device/board-overlay/" "$TREE/"
   chroot "$TREE" /bin/bash -c '
     for u in liuqin-charge-thermal.service liuqin-mipps-battery-auth.service \
              liuqin-mipps-auth.path liuqin-display-policy.service \
