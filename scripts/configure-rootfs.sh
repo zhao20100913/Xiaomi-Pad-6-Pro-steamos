@@ -14,6 +14,7 @@ WORK="${WORK:-/mnt/steamos-work}"
 TREE="$WORK/tree"
 ENABLE_SSH="${ENABLE_SSH:-0}"
 KIT_DIR="${KIT_DIR:-$WORK/kit-src}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 require_root
 [[ -d "$TREE/usr" ]] || die "没有 $TREE 树（先跑 assemble-rootfs.sh）"
@@ -157,7 +158,6 @@ fi
 
 # 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
 # 我们这条流程没有那个服务 —— 不补的话 DRM 起来后面板全黑（开机 logo 灰 → 黑屏）。
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 install -m 0755 "$REPO_ROOT/scripts/liuqin-backlight.sh" "$TREE/usr/local/bin/liuqin-backlight"
 install -d "$TREE/etc/systemd/system"
 cat > "$TREE/etc/systemd/system/liuqin-backlight.service" <<'UNIT'
