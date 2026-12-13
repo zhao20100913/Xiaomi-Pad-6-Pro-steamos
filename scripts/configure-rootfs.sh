@@ -190,16 +190,30 @@ else
   log "镜像里没有 /usr/lib/steam/steam.tar.zst，跳过 Steam 解包"
 fi
 
-# 触控：Game Mode 走旋转 shader（KMS 不转平面），而触控上报的是面板原生竖屏坐标，
-# gamescope 又转了一次 → 实际相当于顺时针 90°。用 libinput 校准矩阵抵消：
-# 逆时针 90° = (x,y) → (y, 1-x) = "0 1 0 -1 0 1"。
-# 注意：这是全局规则，Plasma 下触控会多转 90°（Plasma 只是备用会话）。
-cat > "$TREE/etc/udev/rules.d/99-liuqin-touch.rules" <<'UNIT'
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="NVTCapacitiveTouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 1 0 -1 0 1"
+# 触控：Game Mode 的旋转 shader 会让触控多转 90°，需要逆时针矩阵抵消；
+# 但 Plasma 走 KMS 旋转、本来就对，全局矩阵会让它多转 90°。
+# 所以不写死规则，改成开机按「当前配置的会话」自动选择（sddm 之前完成）。
+install -m 0755 "$REPO_ROOT/scripts/liuqin-touch-mode.sh" "$TREE/usr/local/bin/liuqin-touch-mode"
+cat > "$TREE/etc/systemd/system/liuqin-touch-mode.service" <<'UNIT'
+[Unit]
+Description=Select touch calibration matrix for the configured session
+After=multi-user.target systemd-udevd.service
+Before=sddm.service graphical.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/liuqin-touch-mode
+
+[Install]
+WantedBy=multi-user.target
 UNIT
+chroot "$TREE" /bin/bash -c 'systemctl enable liuqin-touch-mode.service >/dev/null 2>&1 || true' || true
 mkdir -p "$TREE/usr/lib/steamos"
-cp "$TREE/etc/udev/rules.d/99-liuqin-touch.rules" "$TREE/usr/lib/steamos/liuqin-touch-game.rules" 2>/dev/null || true
-log "已装触控校准规则（Game Mode）"
+printf '%s\n' \
+  'SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="NVTCapacitiveTouchScreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 1 0 -1 0 1"' \
+  > "$TREE/usr/lib/steamos/liuqin-touch-game.rules"
+log "已装 liuqin-touch-mode（Game Mode 用矩阵，Plasma 不校准）"
 
 # 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
 # 我们这条流程没有那个服务 —— 不补的话 DRM 起来后面板全黑（开机 logo 灰 → 黑屏）。
