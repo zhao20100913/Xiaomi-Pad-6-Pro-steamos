@@ -213,7 +213,8 @@ jobs:
           echo "KREL=$KREL"
           DEST="$WORK/tree/usr/lib/firmware/updates/$KREL/qcom/sm8450"
           sudo mkdir -p "$DEST"
-          sudo cp "$WORK/audio-topology"/*tplg*.bin "$DEST/Xiaomi-Pad-6-Pro-tplg.bin"
+          # build-liuqin-audio-topology.sh 的 OUTPUT 是一个二进制文件，不是目录。
+          sudo cp "$WORK/audio-topology" "$DEST/Xiaomi-Pad-6-Pro-tplg.bin"
           sudo chmod 0644 "$DEST/Xiaomi-Pad-6-Pro-tplg.bin"
           sudo ls -l "$DEST"
           log="$(ls -1 "$WORK/tree/usr/lib/firmware/updates" 2>/dev/null || true)"; echo "updates/: $log"
