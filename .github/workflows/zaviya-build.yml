@@ -14,6 +14,10 @@ on:
         description: "rec-installer 所在运行"
         required: true
         default: "47660804540"
+      installer_release:
+        description: "rec-installer 工件过期时，从这个 Release 取 installer.img"
+        required: false
+        default: "v0.7.9-zaviya-wifi"
       kernel_release:
         description: "非空则从该 Release 取 kernel-out.tar.zst（artifact 只有 7 天，过期就用这个）"
         required: false
@@ -88,15 +92,23 @@ jobs:
             mkdir -p "$dest" && unzip -q -o /tmp/$name.zip -d "$dest"
           done
           fi
-          for spec in "rec-installer:${{ inputs.installer_run }}:/mnt/steamos-work/rec-installer"; do
-            name=${spec%%:*}; rest=${spec#*:}; run=${rest%%:*}; dest=${rest#*:}
-            id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-              "https://api.github.com/repos/${{ github.repository }}/actions/runs/$run/artifacts" \
-              | python3 -c "import json,sys;print([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='$name'][0])")
+          dest=/mnt/steamos-work/rec-installer
+          mkdir -p "$dest"
+          id=$(curl -fsS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/${{ inputs.installer_run }}/artifacts" \
+            | python3 -c "import json,sys;print(([a['id'] for a in json.load(sys.stdin)['artifacts'] if a['name']=='rec-installer'] or [''])[0])")
+          if [ -n "$id" ]; then
             curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/$name.zip
-            mkdir -p "$dest" && unzip -q -o /tmp/$name.zip -d "$dest"
-          done
+              "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/rec-installer.zip
+            unzip -q -o /tmp/rec-installer.zip -d "$dest"
+          fi
+          # 工件只有 7 天；过期就从已发布的 Release 拿 installer.img（内容相同）
+          if ! find "$dest" -name '*.img' | grep -q .; then
+            echo "rec-installer 工件不可用，改从 Release 取"
+            gh release download "${{ inputs.installer_release }}" -R "${{ github.repository }}" \
+              -p 'installer.img' -D "$dest"
+          fi
+          ls -l "$dest" | head
           ls -l "$KERNEL_DIR" | head
 
       - name: Zaviya 镜像 → root 分区
@@ -176,6 +188,26 @@ jobs:
           BOOTARGS_FILE="$WORK/visible-bootargs.txt" bash kit/make-dtb.sh
           bash kit/make-initramfs.sh
           bash bundle/make-boot.sh
+
+      - name: 音频拓扑（AudioReach tplg）
+        run: |
+          set -euxo pipefail
+          sudo apt-get install -y -qq m4 alsa-utils alsa-tools || true
+          command -v alsatplg || { echo "缺 alsatplg（alsa-utils/alsa-tools）"; exit 1; }
+          # 固定 commit：kit 的 build-liuqin-audio-topology.sh 会校验
+          git clone https://github.com/linux-msm/audioreach-topology.git "$WORK/audioreach"
+          git -C "$WORK/audioreach" checkout -q 2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0
+          AUDIOREACH_TOPOLOGY_DIR="$WORK/audioreach" OUTPUT="$WORK/audio-topology" \
+            bash "$KIT_DIR/build/scripts/build-liuqin-audio-topology.sh"
+          ls -l "$WORK/audio-topology"
+          KREL=$(cat "$WORK/kernel/kernel.release" 2>/dev/null || ls "$WORK/liuqin/modules" | head -1)
+          echo "KREL=$KREL"
+          DEST="$WORK/tree/usr/lib/firmware/updates/$KREL/qcom/sm8450"
+          sudo mkdir -p "$DEST"
+          sudo cp "$WORK/audio-topology"/*tplg*.bin "$DEST/Xiaomi-Pad-6-Pro-tplg.bin"
+          sudo chmod 0644 "$DEST/Xiaomi-Pad-6-Pro-tplg.bin"
+          sudo ls -l "$DEST"
+          log="$(ls -1 "$WORK/tree/usr/lib/firmware/updates" 2>/dev/null || true)"; echo "updates/: $log"
 
       - name: 打包三件套
         run: |
