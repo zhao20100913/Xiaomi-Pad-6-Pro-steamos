@@ -13,6 +13,7 @@ source "$(dirname "$0")/lib.sh"
 WORK="${WORK:-/mnt/steamos-work}"
 TREE="$WORK/tree"
 ENABLE_SSH="${ENABLE_SSH:-0}"
+KIT_DIR="${KIT_DIR:-$WORK/kit-src}"
 
 require_root
 [[ -d "$TREE/usr" ]] || die "没有 $TREE 树（先跑 assemble-rootfs.sh）"
