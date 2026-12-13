@@ -66,6 +66,23 @@ for unit in steamos-update.service atomupd.service atomupd-daemon.service rauc.s
 done
 CHROOT
 
+# 每次启动后把诊断落盘，黑屏时能事后取证。
+cat > "$TREE/etc/systemd/system/liuqin-bootlog.service" <<'UNIT'
+[Unit]
+Description=Dump boot diagnostics to /var/log
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'dmesg > /var/log/liuqin-dmesg.txt 2>&1; { ls -l /sys/class/backlight; cat /sys/class/backlight/*/brightness; } > /var/log/liuqin-backlight.txt 2>&1; { systemctl --no-pager --failed; systemctl --no-pager list-units --type=service --state=running; } > /var/log/liuqin-units.txt 2>&1'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+chroot "$TREE" /bin/bash -c 'systemctl enable liuqin-bootlog.service 2>/dev/null || true' || true
+log "已装 liuqin-bootlog.service（启动诊断落盘）"
+
 # 屏幕：kit 的 Debian 配方靠 board-overlay 的 liuqin-backlight-default 点背光，
 # 我们这条流程没有那个服务 —— 不补的话 DRM 起来后面板全黑（开机 logo 灰 → 黑屏）。
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
