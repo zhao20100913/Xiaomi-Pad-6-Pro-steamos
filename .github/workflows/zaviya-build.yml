@@ -195,8 +195,17 @@ jobs:
           sudo apt-get install -y -qq m4 alsa-utils alsa-tools || true
           command -v alsatplg || { echo "缺 alsatplg（alsa-utils/alsa-tools）"; exit 1; }
           # 固定 commit：kit 的 build-liuqin-audio-topology.sh 会校验
-          git clone https://github.com/linux-msm/audioreach-topology.git "$WORK/audioreach"
-          git -C "$WORK/audioreach" checkout -q 2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0
+          # 整库 clone 之后 checkout 固定 commit 偶发 "unable to read tree"（抓取不完整）。
+          # 直接按 SHA 取那一棵，快且确定。
+          rm -rf "$WORK/audioreach"; mkdir -p "$WORK/audioreach"
+          git -C "$WORK/audioreach" init -q
+          git -C "$WORK/audioreach" remote add origin https://github.com/linux-msm/audioreach-topology.git
+          for i in 1 2 3; do
+            git -C "$WORK/audioreach" fetch -q --depth 1 origin \
+              2af1f1ebb8d4fd03b5f53891467ddde2e208a8a0 && break || sleep 5
+          done
+          git -C "$WORK/audioreach" checkout -q FETCH_HEAD
+          git -C "$WORK/audioreach" rev-parse HEAD
           AUDIOREACH_TOPOLOGY_DIR="$WORK/audioreach" OUTPUT="$WORK/audio-topology" \
             bash "$KIT_DIR/build/scripts/build-liuqin-audio-topology.sh"
           ls -l "$WORK/audio-topology"
