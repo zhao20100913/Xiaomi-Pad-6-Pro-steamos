@@ -137,6 +137,9 @@ jobs:
           echo "KREL=$KREL"
           sed -i "s|^  version: .*|  version: $KREL|" "$DEV/device.yaml"
           grep -n '^  version:' "$DEV/device.yaml"
+          # 板级配方里的 kernel.version 同样要同步（TASK=verify 的 --kver 取自这里）
+          sed -i "s|^  version: .*|  version: $KREL|" "$CHROMA/build/boards/xiaomi-liuqin.yaml"
+          grep -n '^  version:' "$CHROMA/build/boards/xiaomi-liuqin.yaml"
           mkdir -p "$DEV/kernel" "$DEV/firmware"
           cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
           cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"
@@ -192,7 +195,7 @@ jobs:
         run: |
           set -euxo pipefail
           cd "$CHROMA/build"
-          ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
+          sudo -E ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
             --out "$WORK/out" 2>&1 | tail -30
 
       - name: 合成 ABL boot.img（B 路线，不依赖 UEFI）
