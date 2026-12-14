@@ -131,6 +131,12 @@ jobs:
             fi
           fi
           grep -n 'partlabel' "$DEV/device.yaml" || echo "device.yaml 没有 partlabel（自动探测）"
+          # device.yaml 里写死的 kernel.version 是旧的 steamos-kit 版；必须跟这次 kernel-out
+          # 的实际 release 对上，否则 ChromaOS 的模块 prune 会把我们的模块全删掉。
+          KREL=$(cat "$KERNEL_DIR/kernel.release" 2>/dev/null || ls "$KERNEL_DIR/modules" | head -1)
+          echo "KREL=$KREL"
+          sed -i "s|^  version: .*|  version: $KREL|" "$DEV/device.yaml"
+          grep -n '^  version:' "$DEV/device.yaml"
           mkdir -p "$DEV/kernel" "$DEV/firmware"
           cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
           cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"
@@ -181,6 +187,13 @@ jobs:
             --mode "${{ inputs.mode }}" \
             --size-gb "${{ inputs.size_gb }}" \
             --out "$WORK/out" 2>&1 | tail -40
+
+      - name: 离线核验（TASK=verify）
+        run: |
+          set -euxo pipefail
+          cd "$CHROMA/build"
+          ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
+            --out "$WORK/out" 2>&1 | tail -30
 
       - name: 合成 ABL boot.img（B 路线，不依赖 UEFI）
         run: |
