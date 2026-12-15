@@ -1,0 +1,132 @@
+name: kernel-chromaos-736
+
+# B 路线：用 kit 的 7.3.6 内核树 + 它的 liuqin 补丁，按 ChromaOS 的
+# scripts/package-chroma.sh 打包成 device-*/kernel/{Image, dtb, modules.tar.zst}。
+#
+# 与 kernel-direct 的区别：产出布局完全按 ChromaOS 设备包约定来
+# （modules.tar.zst 里是 <kver>/…，配 device.yaml 的 kernel.modules 字段），
+# 可以直接喂给 chromaos-build 的 kernel_pkg_release，不用再二次整理。
+on:
+  workflow_dispatch:
+    inputs:
+      kit_commit:
+        description: "liuqin-linux-kit 提交"
+        required: false
+        default: "4142bd5829048612daf828180d919181b603a689"
+      release_tag:
+        description: "非空则发布到 Release"
+        required: false
+        default: "v0.2.4-chromaos-kernel-736"
+
+permissions:
+  contents: write
+
+env:
+  KIT_REPO: https://github.com/wkai343/liuqin-linux-kit.git
+  LINUX_REPO: https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 工具链
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            bc bison flex libssl-dev libelf-dev python3 rsync cpio xz-utils zstd kmod device-tree-compiler
+          df -h /
+
+      - name: 取源码
+        run: |
+          set -euxo pipefail
+          git clone --depth 1 --branch v7.3.6 "$LINUX_REPO" linux
+          git clone --depth 1 "$KIT_REPO" kit-src
+          git -C kit-src fetch --depth 1 origin "${{ inputs.kit_commit }}"
+          git -C kit-src checkout -q FETCH_HEAD
+
+      - name: 打补丁
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY' > "$RUNNER_TEMP/patches.txt"
+          import json
+          print("\n".join(json.load(open("kit-src/build/kernel/source.json"))["target_patches"]))
+          PY
+          n=0
+          while read -r p; do
+            [ -n "$p" ] || continue
+            git -C linux apply --whitespace=nowarn "$PWD/kit-src/$p"
+            n=$((n+1))
+          done < "$RUNNER_TEMP/patches.txt"
+          echo "applied $n patches"
+
+      - name: 准备 ChromaOS 打包脚本
+        run: |
+          set -euxo pipefail
+          # 用上游 linux-chromaos 里的 package-chroma.sh 原样，不自己重写
+          curl -fsSL --retry 3 \
+            "https://raw.githubusercontent.com/Project-ChromaOS/linux-chromaos/main/scripts/package-chroma.sh" \
+            -o linux/scripts/package-chroma.sh
+          chmod +x linux/scripts/package-chroma.sh
+          sha256sum linux/scripts/package-chroma.sh
+
+      - name: 预置 .config（kit 的配置片段）
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/kbuild"
+          cp kit-src/build/kernel/configs/linux-7.3-preserve.config "$RUNNER_TEMP/kbuild/.config"
+          for f in native-display.config debian.config custom-zram.config; do
+            cat "kit-src/build/kernel/configs/$f" >> "$RUNNER_TEMP/kbuild/.config"
+          done
+          linux/scripts/config --file "$RUNNER_TEMP/kbuild/.config" -d LOCALVERSION_AUTO
+          # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
+          LOCALVERSION="-liuqin-fedora-v73" \
+            make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$RUNNER_TEMP/kbuild" olddefconfig
+
+      - name: 用 package-chroma.sh 编译并打包
+        run: |
+          set -euxo pipefail
+          cd linux
+          export LOCALVERSION="-liuqin-fedora-v73"
+          bash scripts/package-chroma.sh \
+            --device-dir "$RUNNER_TEMP/device" \
+            --dtb qcom/sm8475-xiaomi-liuqin.dtb \
+            --out-dir "$RUNNER_TEMP/kbuild" \
+            --skip-config \
+            --cross aarch64-linux-gnu-
+          ls -lh "$RUNNER_TEMP/device/kernel"
+          # 记录版本，给 device.yaml 用
+          KVER=$(make -s ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$RUNNER_TEMP/kbuild" kernelrelease)
+          printf '%s\n' "$KVER" | tee "$RUNNER_TEMP/device/kernel/kernel.release"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-chromaos-736
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/device/kernel/Image
+            ${{ runner.temp }}/device/kernel/sm8475-xiaomi-liuqin.dtb
+            ${{ runner.temp }}/device/kernel/modules.tar.zst
+            ${{ runner.temp }}/device/kernel/kernel.release
+
+      - name: 发布到 Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          cd "$RUNNER_TEMP/device/kernel"
+          sha256sum Image sm8475-xiaomi-liuqin.dtb modules.tar.zst kernel.release > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          tag="${{ inputs.release_tag }}"
+          gh release view "$tag" -R "${{ github.repository }}" >/dev/null 2>&1 \
+            || gh release create "$tag" -R "${{ github.repository }}" \
+                 --title "ChromaOS kernel 7.3.6 for liuqin" \
+                 --notes "kit 7.3.6 内核树（含 100 个 liuqin 补丁）按 linux-chromaos 的 package-chroma.sh 打包：Image + sm8475-xiaomi-liuqin.dtb + modules.tar.zst + kernel.release。模块布局 <kver>/…，可直接用于 device.yaml 的 kernel.modules。"
+          gh release upload "$tag" Image sm8475-xiaomi-liuqin.dtb modules.tar.zst kernel.release SHA256SUMS.txt \
+            -R "${{ github.repository }}" --clobber
