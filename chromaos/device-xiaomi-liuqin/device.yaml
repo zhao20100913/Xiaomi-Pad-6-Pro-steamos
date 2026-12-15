@@ -16,7 +16,9 @@ boot:
   timeout: 3
   cmdline:
   - cpuidle.governor=teo
-  early_modules: []
+  early_modules:
+  - ath11k
+  - ath11k_pci
   drm_wait_paths:
   - /dev/dri/renderD128
 kernel:
