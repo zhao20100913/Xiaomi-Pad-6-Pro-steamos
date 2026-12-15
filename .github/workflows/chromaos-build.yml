@@ -13,6 +13,10 @@ on:
         description: "kernel-out 所在运行（kernel_release 为空时才用）"
         required: false
         default: "47496537649"
+      kernel_pkg_release:
+        description: "非空则从该 Release 取 ChromaOS 打包好的内核（Image/dtb/modules.tar.zst）"
+        required: false
+        default: ""
       kernel_release:
         description: "非空则从该 Release 取 kernel-out.tar.zst（artifact 只有 7 天）"
         required: false
@@ -76,6 +80,7 @@ jobs:
           ls "$CHROMA/build/boards"
 
       - name: 取 kernel-out
+        if: inputs.kernel_pkg_release == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -111,6 +116,8 @@ jobs:
           du -sh "$WORK/liuqin/firmware"
 
       - name: 组装设备包
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euxo pipefail
           DEV="$CHROMA/device-xiaomi-liuqin"
@@ -133,7 +140,11 @@ jobs:
           grep -n 'partlabel' "$DEV/device.yaml" || echo "device.yaml 没有 partlabel（自动探测）"
           # device.yaml 里写死的 kernel.version 是旧的 steamos-kit 版；必须跟这次 kernel-out
           # 的实际 release 对上，否则 ChromaOS 的模块 prune 会把我们的模块全删掉。
-          KREL=$(cat "$KERNEL_DIR/kernel.release" 2>/dev/null || ls "$KERNEL_DIR/modules" | head -1)
+          if [ -n "${{ inputs.kernel_pkg_release }}" ]; then
+            KREL=$(cat "$DEV/kernel/kernel.release")
+          else
+            KREL=$(cat "$KERNEL_DIR/kernel.release" 2>/dev/null || ls "$KERNEL_DIR/modules" | head -1)
+          fi
           echo "KREL=$KREL"
           sed -i "s|^  version: .*|  version: $KREL|" "$DEV/device.yaml"
           grep -n '^  version:' "$DEV/device.yaml"
@@ -141,15 +152,27 @@ jobs:
           sed -i "s|^  version: .*|  version: $KREL|" "$CHROMA/build/boards/xiaomi-liuqin.yaml"
           grep -n '^  version:' "$CHROMA/build/boards/xiaomi-liuqin.yaml"
           mkdir -p "$DEV/kernel" "$DEV/firmware"
-          cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
-          cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"
-          rm -rf /tmp/mod && mkdir -p /tmp/mod
-          if [ -f "$KERNEL_DIR/modules/modules.tar" ]; then
-            tar -xf "$KERNEL_DIR/modules/modules.tar" -C /tmp/mod --strip-components=3
+          if [ -n "${{ inputs.kernel_pkg_release }}" ]; then
+            # B 路线：ChromaOS 打包流程产出的内核（Image + dtb + modules.tar.zst）
+            gh release download "${{ inputs.kernel_pkg_release }}" -R "$GITHUB_REPOSITORY" \
+              -p 'Image' -p 'sm8475-xiaomi-liuqin.dtb' -p 'modules.tar.zst' -p 'kernel.release' \
+              -D "$DEV/kernel"
+            ls -lh "$DEV/kernel"
+            # 后面的 ABL boot.img 步骤还是从 $KERNEL_DIR 读 Image/dtb，这里同步一份
+            mkdir -p "$KERNEL_DIR"
+            cp "$DEV/kernel/Image" "$KERNEL_DIR/Image"
+            cp "$DEV/kernel/sm8475-xiaomi-liuqin.dtb" "$KERNEL_DIR/liuqin.dtb"
           else
-            cp -a "$KERNEL_DIR/modules/." /tmp/mod/
+            cp "$KERNEL_DIR/Image" "$DEV/kernel/Image"
+            cp "$KERNEL_DIR/liuqin.dtb" "$DEV/kernel/sm8475-xiaomi-liuqin.dtb"
+            rm -rf /tmp/mod && mkdir -p /tmp/mod
+            if [ -f "$KERNEL_DIR/modules/modules.tar" ]; then
+              tar -xf "$KERNEL_DIR/modules/modules.tar" -C /tmp/mod --strip-components=3
+            else
+              cp -a "$KERNEL_DIR/modules/." /tmp/mod/
+            fi
+            tar -C /tmp/mod -cf - . | zstd -T0 -19 -o "$DEV/kernel/modules.tar.zst"
           fi
-          tar -C /tmp/mod -cf - . | zstd -T0 -19 -o "$DEV/kernel/modules.tar.zst"
           # ROOT-A 只有 2.59 GiB、实测剩 560 MiB，整池固件 912 MiB 塞不进去。
           bash "$GITHUB_WORKSPACE/scripts/pack-firmware.sh" \
             "$WORK/liuqin/firmware" "$DEV/firmware/firmware.tar.zst"
