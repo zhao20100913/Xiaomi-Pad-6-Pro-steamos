@@ -17,7 +17,7 @@ device_repo:
 kernel:
   repo: Project-ChromaOS/linux-chromaos
   branch: main
-  version: 7.3.6-liuqin-fedora-g6456425f8a7d
+  version: 7.3.6-liuqin-fedora-v73-dirty
   dtb: qcom/sm8475-xiaomi-liuqin.dtb
   fragments: []
 
