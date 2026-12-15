@@ -41,12 +41,14 @@ chroma.rootpart=3
 ### 2.1 镜像（二选一，按你的宿主分区名）
 
 **A. 宿主分区叫 `linux_home`**（当前这台平板就是）：
-<https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/tag/v0.7.2-chromaos-liuqin>
+<https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/tag/v0.7.3-chromaos-liuqin>
 
 | 文件 | 大小 | sha256 |
 | --- | --- | --- |
-| `chroma-boot.img` | 20,914,176 | `e9798cb605dbfefcc208ab808e8e257de652bd5aab741c293aea079423a61deb` |
-| `fydeos.img.gz` | 1,666,355,094 | `6fb299c817a4aaa27ed2919ad242cd6046d9ca99de57d68d28f3449a2bcc99f0` |
+| `chroma-boot.img` | 20,914,176 | `9d046fc788f58b469cab42c13a25d418e4b9cb878de59afa089977582a1f8301` |
+| `fydeos.img.gz` | 1,669,004,397 | `0908b4fe43e0a88e697531063aed7d0c1aae9a03a4c91cac886a5a01ef8cd227` |
+
+（v0.7.3 在 v0.7.2 基础上补了设备 ALSA UCM 和 early_modules。）
 
 **B. 宿主分区叫 `chroma`**：
 <https://github.com/zhao20100913/Xiaomi-Pad-6-Pro-steamos/releases/tag/v0.7.1-chromaos-liuqin>
@@ -233,7 +235,9 @@ adb shell "sync"
 ## 9. 备注
 
 - 这套流程对**原厂 Android / Zaviya / Debian / 无系统**都适用——不依赖系统里的任何程序。
-- `esp.tar.zst` 是 UEFI 路线（Mu-Silicium + systemd-boot）用的，本次不用。
+- `esp.tar.zst` 是 UEFI 路线用的；同一 Release 里附了 `liuqin-uefi.7z`（Mu-Silicium UEFI，
+  密码 `liuqin-uefi-local`，内含 `Mu-liuqin.img`）。UEFI 路线：`fastboot boot Mu-liuqin.img`
+  → 从 ESP 的 systemd-boot 启动。ABL 路线（本手册）不需要它。
 - 镜像本身还没有实机启动过；CI 的 `TASK=verify` 全过（GPT CRC、e2fsck、模块/固件/补丁）。
 - 之前踩过的坑照旧适用：fastboot 必须 30.0.5、Recovery ADB 要拔插方向、UFS 不解锁会
   `Operation not permitted`、ABL 不认 misc 里的 BCB（回 fastboot 只能按键组合）。
