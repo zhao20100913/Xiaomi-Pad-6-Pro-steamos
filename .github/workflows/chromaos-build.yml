@@ -79,6 +79,28 @@ jobs:
           cp "$GITHUB_WORKSPACE/chromaos/boards/xiaomi-liuqin.yaml" "$CHROMA/build/boards/"
           ls "$CHROMA/build/boards"
 
+      - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg）
+        run: |
+          set -euxo pipefail
+          python3 - "$CHROMA/ChromaOS/initramfs/init.c" <<'PY'
+          import sys, pathlib
+          p = pathlib.Path(sys.argv[1]); s = p.read_text()
+          s = s.replace('#include <unistd.h>', '#include <unistd.h>\n#include <sys/klog.h>', 1)
+          if 'dump_kernel_log' not in s:
+              s = s.replace('static int kmsg_fd = -1;',
+                  'static int kmsg_fd = -1;\nstatic int log_file_fd = -1;\n\nstatic void dump_kernel_log(const char *path) {\n    char *kb = malloc(2*1024*1024);\n    if (!kb) return;\n    int n = klogctl(3, kb, 2*1024*1024);\n    if (n > 0) {\n        int f = open(path, O_WRONLY|O_CREAT|O_APPEND, 0644);\n        if (f >= 0) { ssize_t _r = write(f, kb, (size_t)n); (void)_r; close(f); }\n    }\n    free(kb);\n}', 1)
+              s = s.replace('    fprintf(stderr, "chroma-init: %s", buf);',
+                  '    fprintf(stderr, "chroma-init: %s", buf);\n    if (log_file_fd >= 0) { ssize_t _w = write(log_file_fd, buf, (size_t)strlen(buf)); (void)_w; }', 1)
+              anchor1 = '        if (try_mount_host(host_dev, "/mnt/host", cfg.fstype) < 0)\n            die("Failed to mount host partition %s (fstype=%s): %s",\n                host_dev, cfg.fstype, strerror(errno));\n'
+              assert anchor1 in s
+              s = s.replace(anchor1, anchor1 + '        log_file_fd = open("/mnt/host/chroma-liuqin/init.log", O_WRONLY|O_CREAT|O_APPEND, 0644);\n        log_msg("== chroma debug: host mounted, init.log fd=%d ==", log_file_fd);\n        dump_kernel_log("/mnt/host/chroma-liuqin/kernel-boot.log");\n', 1)
+              anchor2 = '    log_msg("Mounted rootfs %s, switching root to /sbin/init...", root_dev);\n'
+              assert anchor2 in s
+              s = s.replace(anchor2, anchor2 + '    dump_kernel_log("/mnt/host/chroma-liuqin/kernel-boot.log");\n', 1)
+          p.write_text(s)
+          PY
+          grep -n "log_file_fd\|dump_kernel_log" "$CHROMA/ChromaOS/initramfs/init.c" | head
+
       - name: 取 kernel-out
         if: inputs.kernel_pkg_release == ''
         env:
