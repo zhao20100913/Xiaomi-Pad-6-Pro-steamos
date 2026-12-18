@@ -82,6 +82,15 @@ jobs:
             cat "kit-src/build/kernel/configs/$f" >> "$RUNNER_TEMP/kbuild/.config"
           done
           linux/scripts/config --file "$RUNNER_TEMP/kbuild/.config" -d LOCALVERSION_AUTO
+          # ChromaOS 需要：stateful 挂载要 ext4 quota（CONFIG_QFMT_V2），tracefs 用于 /sys/kernel/tracing
+          cat >> "$RUNNER_TEMP/kbuild/.config" <<'CFG'
+          CONFIG_QUOTA=y
+          CONFIG_QUOTA_TREE=y
+          CONFIG_QFMT_V2=y
+          CONFIG_QUOTACTL=y
+          CONFIG_TRACING=y
+          CONFIG_FTRACE=y
+          CFG
           # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
           LOCALVERSION="-liuqin-fedora-v73" \
             make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O="$RUNNER_TEMP/kbuild" olddefconfig
