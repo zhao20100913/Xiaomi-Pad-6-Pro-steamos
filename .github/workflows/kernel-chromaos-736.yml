@@ -90,6 +90,20 @@ jobs:
           CONFIG_QUOTACTL=y
           CONFIG_TRACING=y
           CONFIG_FTRACE=y
+          # ChromeOS 加密 stateful 需要 device-mapper/dm-crypt，内建更稳
+          CONFIG_BLK_DEV_DM=y
+          CONFIG_DM_CRYPT=y
+          CONFIG_DM_VERITY=y
+          CONFIG_CRYPTO_XTS=y
+          # ChromaOS 移植清单里缺的
+          CONFIG_NULL_TTY=y
+          CONFIG_HOTPLUG_PCI_PCIE=y
+          CONFIG_GPIO_SHARED_PROXY=y
+          CONFIG_DRM_VKMS=m
+          CONFIG_NETFILTER_XT_MATCH_BPF=m
+          CONFIG_NETFILTER_XT_MATCH_POLICY=m
+          CONFIG_NETFILTER_XT_MATCH_QUOTA2=m
+          CONFIG_NET_CLS_BPF=m
           CFG
           # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
           LOCALVERSION="-liuqin-fedora-v73" \
