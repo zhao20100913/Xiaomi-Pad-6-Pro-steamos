@@ -97,14 +97,39 @@ adb shell "ls -l /dev/disk/by-partlabel"
 adb shell "cat /proc/partitions"
 ```
 
-**预期**：`/dev/disk/by-partlabel/linux_home` 存在，记下它指向的设备节点（记作 `$DEV`，例如 `/dev/sda37`）。
+**注意：Recovery 的 `/dev/disk/by-partlabel` 里通常没有 `linux_home`**（kit 的 Recovery 只给
+boot_a / boot_b / persist / userdata 建别名）。这不代表分区不存在。用内核 uevent 判断：
 
-**如果 `linux_home` 不存在 → 停，回报**（把 `ls -l /dev/disk/by-partlabel` 全部贴回来）。
+```powershell
+adb shell "for p in /sys/class/block/sda*/uevent; do grep -q 'PARTNAME=linux_home' $p && echo $p; done"
+```
+
+**预期**：输出一行 `/sys/class/block/sda37/uevent`（或别的 sda 编号）→ 记下 `sda37`，
+后续 `$DEV = /dev/sda37`。
+
+**如果没有任何输出 → 停，回报**（把这一步的输出和 `cat /proc/partitions` 贴回来）。
 **不要**改用其它分区名——boot.img 里的 `chroma.partlabel=linux_home` 是写死的。
 
 ---
 
 ## 6. Phase D：解锁、挂载、查空间
+
+> `blkro.py` 若本地没有，按下面内容新建（保存为 `blkro.py`）：
+>
+> ```python
+> #!/usr/bin/python3
+> import fcntl, os, struct, sys
+> BLKROSET = 0x125d
+> def set_ro(dev, ro):
+>     fd = os.open(dev, os.O_RDONLY)
+>     try: fcntl.ioctl(fd, BLKROSET, struct.pack('i', 1 if ro else 0))
+>     finally: os.close(fd)
+> if len(sys.argv) < 3 or sys.argv[1] not in ('rw','ro'):
+>     print('usage: blkro.py rw|ro <dev> [...]', file=sys.stderr); sys.exit(2)
+> ro = sys.argv[1] == 'ro'
+> for dev in sys.argv[2:]:
+>     set_ro(dev, ro); print('ok', 'ro' if ro else 'rw', dev)
+> ```
 
 ```powershell
 adb push blkro.py /run/blkro.py
