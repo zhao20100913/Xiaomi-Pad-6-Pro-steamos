@@ -52,11 +52,15 @@ fetch_one() {
     return 0
   fi
   log "下载 $f"
-  if ! curl -fL --retry 3 --retry-all-errors --retry-delay 5 -o "$OUT/$f.tmp" "$BASE/$f" 2>/dev/null; then
+  if ! curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$OUT/$f.tmp" "$BASE/$f" 2>/dev/null; then
     warn "kernel.org 取 $f 失败，试发行版软件包"
     apt_extract_deb "$f" || { rm -f "$OUT/$f.tmp"; die "两条来源都拿不到 $f"; }
   fi
-  echo "$want  $OUT/$f.tmp" | sha256sum -c -
+  if ! echo "$want  $OUT/$f.tmp" | sha256sum -c --quiet - 2>/dev/null; then
+    warn "kernel.org 的 $f 校验不符（可能是错误页/镜像异常），改试发行版软件包"
+    apt_extract_deb "$f" || { rm -f "$OUT/$f.tmp"; die "校验失败且发行版包也取不到 $f"; }
+    echo "$want  $OUT/$f.tmp" | sha256sum -c --quiet - || die "发行版包里的 $f 校验也失败"
+  fi
   mv "$OUT/$f.tmp" "$OUT/$f"
 }
 fetch_one amss.bin "$SHA_amss"
