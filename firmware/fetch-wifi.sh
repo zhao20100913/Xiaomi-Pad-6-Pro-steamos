@@ -16,7 +16,7 @@ DEST="${DEST:-$WORK/liuqin/firmware}"
 BASE="${WIFI_FW_BASE:-https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/ath11k/WCN6855/hw2.0}"
 OUT="$DEST/ath11k/WCN6855/hw2.0"
 
-SHA_amss=e12b23ddc4b8d2d2a10a651a5d6fdcd00f60fcae884d2cf5dad17627211fcdfd
+SHA_amss=3557a7dd8bc800dd844f06d7b24e31c091d9d7ea0e3bb96161adf0862a755de3
 SHA_board=3a92de58509ee13d417241a6b17be446fa3b0fa938c4cbd8492b1be25ae0f4a7
 SHA_m3=0c590881870d0e6e98fc7d393ce05690e09287933b1b535e935bf5d98b77713f
 SHA_regdb=e1b774b1feda4cab01f5a26089124059539fc31544ac34129dce45c8ff26d645
