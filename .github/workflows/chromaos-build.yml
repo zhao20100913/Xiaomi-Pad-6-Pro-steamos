@@ -371,6 +371,9 @@ jobs:
           for f in init.log kernel-live.log kernel-live2.log startup.log heartbeat.txt bootcount mounts.txt probe.log; do
             cp $LOG/$f $REP/ 2>/dev/null
           done
+          mkdir -p /sys/fs/pstore
+          mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+          cp /sys/fs/pstore/* $REP/ 2>/dev/null
           sync
           umount $REP
           mount -t configfs none /sys/kernel/config 2>/dev/null
