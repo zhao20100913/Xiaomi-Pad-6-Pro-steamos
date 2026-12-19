@@ -104,6 +104,9 @@ jobs:
           CONFIG_NETFILTER_XT_MATCH_POLICY=m
           CONFIG_NETFILTER_XT_MATCH_QUOTA2=m
           CONFIG_NET_CLS_BPF=m
+          # 调试：环形日志缓冲 128KB -> 1MB，保住 sysrq 任务栈不被调度器调试刷掉
+          CONFIG_LOG_BUF_SHIFT=20
+          CONFIG_LOG_CPU_MAX_BUF_SHIFT=14
           # ChromaOS fydeos 参考配置里还有、kit 缺的
           CONFIG_ECRYPT_FS=y
           CONFIG_ENCRYPTED_KEYS=y
