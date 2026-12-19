@@ -273,6 +273,35 @@ jobs:
           sudo -E ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
             --out "$WORK/out" 2>&1 | tail -30
 
+      - name: 给 ChromaOS initrd 加固件（与 Zaviya initramfs 同一组早探测固件）
+        run: |
+          set -euxo pipefail
+          sudo apt-get install -y -qq cpio >/dev/null 2>&1 || true
+          IRD="$WORK/out/esp/chroma-liuqin/initrd-chroma.img"
+          FW="$WORK/liuqin/firmware"
+          ls -l "$IRD"; du -sh "$FW" 2>/dev/null || true
+          rm -rf /tmp/ird && mkdir -p /tmp/ird
+          ( cd /tmp/ird && zcat "$IRD" | cpio -idmu --quiet )
+          mkdir -p /tmp/ird/lib/firmware
+          for rel in qcom/sm8475 qcom/a730_zap.mbn qcom/a730_sqe.fw qcom/a730_gmu.bin qcom/gmu_gen70000.bin \
+                     qcom/a730_zap.mdt qcom/a730_sqe.mdt ath11k/WCN6855 ath11k/QCA6390 novatek qca regulatory; do
+            if [ -d "$FW/$rel" ]; then
+              mkdir -p "/tmp/ird/lib/firmware/$(dirname "$rel")"
+              cp -a "$FW/$rel" "/tmp/ird/lib/firmware/$(dirname "$rel")/" 2>/dev/null || true
+            elif [ -e "$FW/$rel" ]; then
+              mkdir -p "/tmp/ird/lib/firmware/$(dirname "$rel")"
+              cp -a "$FW/$rel" "/tmp/ird/lib/firmware/$(dirname "$rel")/" 2>/dev/null || true
+            fi
+          done
+          for f in regulatory.db regulatory.db.p7s; do
+            [ -s "$FW/$f" ] && cp -a "$FW/$f" /tmp/ird/lib/firmware/ || true
+          done
+          chmod -R a+rX /tmp/ird/lib/firmware
+          du -sh /tmp/ird/lib/firmware
+          ( cd /tmp/ird && find . -print0 | cpio --null -o -H newc --reproducible 2>/dev/null | gzip -9 ) > /tmp/initrd-new.img
+          sudo install -m 0644 /tmp/initrd-new.img "$IRD"
+          ls -lh "$IRD"
+
       - name: 合成 ABL boot.img（B 路线，不依赖 UEFI）
         run: |
           set -euxo pipefail
