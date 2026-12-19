@@ -104,6 +104,17 @@ jobs:
           CONFIG_NETFILTER_XT_MATCH_POLICY=m
           CONFIG_NETFILTER_XT_MATCH_QUOTA2=m
           CONFIG_NET_CLS_BPF=m
+          # ChromaOS fydeos 参考配置里还有、kit 缺的
+          CONFIG_ECRYPT_FS=y
+          CONFIG_ENCRYPTED_KEYS=y
+          CONFIG_DM_THIN_PROVISIONING=y
+          CONFIG_DM_BUFIO=y
+          CONFIG_DRM_VGEM=m
+          CONFIG_DRM_SIMPLEDRM=y
+          CONFIG_CRYPTO_SHA512=y
+          CONFIG_CRYPTO_USER_API=y
+          CONFIG_CRYPTO_USER_API_SKCIPHER=y
+          CONFIG_CRYPTO_USER_API_HASH=y
           CFG
           # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
           LOCALVERSION="-liuqin-fedora-v73" \
