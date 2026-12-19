@@ -78,6 +78,10 @@ jobs:
           mkdir -p "$CHROMA/build/boards"
           cp "$GITHUB_WORKSPACE/chromaos/boards/xiaomi-liuqin.yaml" "$CHROMA/build/boards/"
           ls "$CHROMA/build/boards"
+          # FydeOS 的 chromeos_startup 带 --encrypted_stateful 时会进入“加密 stateful”流程，
+          # 本机没有给它配套的密钥/TPM 环境，会卡在 loop1 后。去掉这个 flag，按普通 stateful 启动。
+          sed -i 's/ --encrypted_stateful//' "$CHROMA/ChromaOS/common/patchers.py"
+          grep -n 'chromeos_startup.bin' "$CHROMA/ChromaOS/common/patchers.py" | head -3
 
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
