@@ -382,9 +382,16 @@ jobs:
           for f in init.log kernel-live.log kernel-live2.log startup.log heartbeat.txt bootcount mounts.txt probe.log probe-status.txt; do
             cp $LOG/$f $REP/ 2>/dev/null
           done
-          mkdir -p /sys/fs/pstore
-          mount -t pstore pstore /sys/fs/pstore 2>/dev/null
-          cp /sys/fs/pstore/* $REP/ 2>/dev/null
+          # sysfs 里不能 mkdir，所以 pstore 挂到 /tmp/pstore（之前挂 /sys/fs/pstore 会静默失败）
+          PS=/tmp/pstore
+          mkdir -p $PS
+          mount -t pstore pstore $PS 2>$REP/pstore-mount-err.txt
+          echo "mount rc=$?" > $REP/pstore-status.txt
+          ls -l $PS >> $REP/pstore-status.txt 2>&1
+          grep -i pstore /proc/mounts >> $REP/pstore-status.txt 2>&1
+          for f in $PS/*; do [ -f "$f" ] && cp "$f" $REP/; done
+          dmesg 2>/dev/null | tail -c 65536 > $REP/report-dmesg-tail.txt
+          umount $PS 2>/dev/null
           sync
           umount $REP
           mount -t configfs none /sys/kernel/config 2>/dev/null
