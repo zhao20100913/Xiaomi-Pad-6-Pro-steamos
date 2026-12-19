@@ -173,6 +173,12 @@ jobs:
                      '        log_msg("Attaching loopback image: %s", img_full);\n')
               assert anchor_rep in s
               s = s.replace(anchor_rep, rep, 1)
+          # loop 4K 块大小：与 sda 的 4K 逻辑块对齐，减少读放大
+          if 'LOOP_SET_BLOCK_SIZE' not in s:
+              s = s.replace('    close(loop_fd);\n    close(img_fd);\n',
+                  '    if (ioctl(loop_fd, LOOP_SET_BLOCK_SIZE, 4096) < 0)\n'
+                  '        log_msg("LOOP_SET_BLOCK_SIZE failed on %s: %s", loop_dev, strerror(errno));\n'
+                  '    close(loop_fd);\n    close(img_fd);\n', 1)
           # loop 直接 I/O：避免 loop0 -> ext4(sda37) 双层页缓存导致的 1.6s 读停滞
           if 'LO_FLAGS_DIRECT_IO' not in s:
               s = s.replace('li.lo_flags = LO_FLAGS_PARTSCAN;',
