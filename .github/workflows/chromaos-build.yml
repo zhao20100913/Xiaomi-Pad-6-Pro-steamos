@@ -368,7 +368,7 @@ jobs:
           REP=/mnt/rep
           mkdir -p $REP
           mount -t vfat -o rw,loop /report.img $REP || mount -t vfat -o rw /dev/loop0 $REP
-          for f in init.log kernel-live.log kernel-live2.log startup.log heartbeat.txt bootcount mounts.txt; do
+          for f in init.log kernel-live.log kernel-live2.log startup.log heartbeat.txt bootcount mounts.txt probe.log; do
             cp $LOG/$f $REP/ 2>/dev/null
           done
           sync
