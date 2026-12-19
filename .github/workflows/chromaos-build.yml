@@ -173,9 +173,13 @@ jobs:
                      '        log_msg("Attaching loopback image: %s", img_full);\n')
               assert anchor_rep in s
               s = s.replace(anchor_rep, rep, 1)
+          # loop 直接 I/O：避免 loop0 -> ext4(sda37) 双层页缓存导致的 1.6s 读停滞
+          if 'LO_FLAGS_DIRECT_IO' not in s:
+              s = s.replace('li.lo_flags = LO_FLAGS_PARTSCAN;',
+                            'li.lo_flags = LO_FLAGS_PARTSCAN | LO_FLAGS_DIRECT_IO;', 1)
           p.write_text(s)
           PY
-          grep -n "log_file_fd\|dump_kernel_log\|kernel-live" "$CHROMA/ChromaOS/initramfs/init.c" | head
+          grep -n "log_file_fd\|dump_kernel_log\|kernel-live\|LO_FLAGS_DIRECT_IO" "$CHROMA/ChromaOS/initramfs/init.c" | head
 
       - name: 取 kernel-out
         if: inputs.kernel_pkg_release == ''
@@ -330,7 +334,8 @@ jobs:
           ( cd /tmp/ird && zcat "$IRD" | cpio -idmu --quiet )
           mkdir -p /tmp/ird/lib/firmware
           for rel in qcom/sm8475 qcom/a730_zap.mbn qcom/a730_sqe.fw qcom/a730_gmu.bin qcom/gmu_gen70000.bin \
-                     qcom/a730_zap.mdt qcom/a730_sqe.mdt ath11k/WCN6855 ath11k/QCA6390 novatek qca regulatory; do
+                     qcom/a730_zap.mdt qcom/a730_sqe.mdt ath11k/WCN6855 ath11k/QCA6390 novatek qca regulatory \
+                     qcom/sm8475/liuqin; do
             if [ -d "$FW/$rel" ]; then
               mkdir -p "/tmp/ird/lib/firmware/$(dirname "$rel")"
               cp -a "$FW/$rel" "/tmp/ird/lib/firmware/$(dirname "$rel")/" 2>/dev/null || true
