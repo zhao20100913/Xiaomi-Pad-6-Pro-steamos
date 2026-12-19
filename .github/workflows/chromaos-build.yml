@@ -82,6 +82,25 @@ jobs:
           # 本机没有给它配套的密钥/TPM 环境，会卡在 loop1 后。去掉这个 flag，按普通 stateful 启动。
           sed -i 's/ --encrypted_stateful//' "$CHROMA/ChromaOS/common/patchers.py"
           grep -n 'chromeos_startup.bin' "$CHROMA/ChromaOS/common/patchers.py" | head -3
+          # 给 chromeos_startup wrapper 加日志插桩（换根后说明它有没有跑完）
+          python3 - "$CHROMA/ChromaOS/common/patchers.py" <<'PY2'
+          import sys, pathlib
+          f = pathlib.Path(sys.argv[1]); t = f.read_text()
+          old = '                "#!/bin/sh\\nexec /sbin/chromeos_startup.bin \\"$@\\"\\n",\n'
+          new = ('                "#!/bin/sh\\n"\n'
+                 '                "LOG=/mnt/chroma_host/chroma-liuqin/startup.log\\n"\n'
+                 '                "echo \\"== startup begin $(date)\\" >> \\"$LOG\\" 2>/dev/null\\n"\n'
+                 '                "/sbin/chromeos_startup.bin \\"$@\\"\\n"\n'
+                 '                "__rc=$?\\n"\n'
+                 '                "echo \\"== startup end rc=$__rc\\" >> \\"$LOG\\" 2>/dev/null\\n"\n'
+                 '                "exit $__rc\\n",\n')
+          if old in t:
+              f.write_text(t.replace(old, new, 1)); print("patchers: startup wrapper instrumented")
+          elif "startup.log" in t:
+              print("patchers: already instrumented")
+          else:
+              print("patchers: WRAPPER PATTERN NOT FOUND")
+          PY2
 
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
