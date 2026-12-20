@@ -144,6 +144,15 @@ jobs:
                   'static int kmsg_fd = -1;\nstatic int log_file_fd = -1;\n\nstatic void dump_kernel_log(const char *path) {\n    char *kb = malloc(2*1024*1024);\n    if (!kb) return;\n    int n = klogctl(3, kb, 2*1024*1024);\n    if (n > 0) {\n        int f = open(path, O_WRONLY|O_CREAT|O_APPEND, 0644);\n        if (f >= 0) { ssize_t _r = write(f, kb, (size_t)n); (void)_r; close(f); }\n    }\n    free(kb);\n}', 1)
               s = s.replace('    fprintf(stderr, "chroma-init: %s", buf);',
                   '    fprintf(stderr, "chroma-init: %s", buf);\n    if (log_file_fd >= 0) { ssize_t _w = write(log_file_fd, buf, (size_t)strlen(buf)); (void)_w; }', 1)
+              # chromeos_startup logs show inode_security_policies creation failing under
+              # /sys/kernel/security. Mount securityfs in initramfs before handing off init.
+              s = s.replace('    kmsg_fd = open("/dev/kmsg", O_WRONLY);\n',
+                  '    kmsg_fd = open("/dev/kmsg", O_WRONLY);\n'
+                  '    mkdir_p("/sys/kernel/security", 0755);\n'
+                  '    if (mount("securityfs", "/sys/kernel/security", "securityfs", MS_NODEV | MS_NOEXEC | MS_NOSUID, NULL) < 0) {\n'
+                  '        if (errno == EBUSY) log_msg("securityfs already mounted");\n'
+                  '        else log_msg("securityfs mount failed: %s", strerror(errno));\n'
+                  '    } else log_msg("securityfs mounted early");\n', 1)
               anchor1 = '        if (try_mount_host(host_dev, "/mnt/host", cfg.fstype) < 0)\n            die("Failed to mount host partition %s (fstype=%s): %s",\n                host_dev, cfg.fstype, strerror(errno));\n'
               assert anchor1 in s
               s = s.replace(anchor1, anchor1 + '        log_file_fd = open("/mnt/host/chroma-liuqin/init.log", O_WRONLY|O_CREAT|O_APPEND, 0644);\n        log_msg("== chroma debug: host mounted, init.log fd=%d ==", log_file_fd);\n        dump_kernel_log("/mnt/host/chroma-liuqin/kernel-boot.log");\n', 1)
