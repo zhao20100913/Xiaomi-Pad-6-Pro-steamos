@@ -176,6 +176,25 @@ jobs:
           else:
               raise SystemExit("ui-pre-start anchor not found for ui.override patch")
           PY6
+          # 开机慢：ChromaOS 注入的 udev-trigger-early 等待 DRM 是 75×0.2s=15s（我们这儿 renderD128 ~49s 才出现，
+          # 这 15s 永远等空）；ui-pre-start 的 udevadm trigger --settle 实测占 ~20s。都缩短/去掉。
+          python3 - "$CHROMA/ChromaOS/common/patchers.py" <<'PY7'
+          import sys, pathlib
+          f = pathlib.Path(sys.argv[1]); t = f.read_text()
+          n = 0
+          if '"  while [ $_cw_i -lt 75 ]; do",' in t:
+              t = t.replace('"  while [ $_cw_i -lt 75 ]; do",', '"  while [ $_cw_i -lt 5 ]; do",', 1); n += 1
+          oldu = '"  udevadm trigger --action=add --settle --subsystem-match=drm --subsystem-match=graphics || true",'
+          newu = '"  udevadm trigger --action=add --subsystem-match=drm --subsystem-match=graphics || true",'
+          if oldu in t:
+              t = t.replace(oldu, newu, 1); n += 1
+          if n:
+              f.write_text(t); print("patchers: boot-time waits shortened (%d edits)" % n)
+          elif "while [ $_cw_i -lt 5 ]" in t:
+              print("patchers: boot-time waits already shortened")
+          else:
+              raise SystemExit("boot-time wait patterns not found")
+          PY7
 
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
