@@ -157,6 +157,14 @@ jobs:
               assert anchor1 in s
               s = s.replace(anchor1, anchor1 + '        log_file_fd = open("/mnt/host/chroma-liuqin/init.log", O_WRONLY|O_CREAT|O_APPEND, 0644);\n        log_msg("== chroma debug: host mounted, init.log fd=%d ==", log_file_fd);\n        dump_kernel_log("/mnt/host/chroma-liuqin/kernel-boot.log");\n', 1)
               anchor2 = '    log_msg("Mounted rootfs %s, switching root to /sbin/init...", root_dev);\n'
+              anchor_hold = '    mount("/dev", "/newroot/dev", NULL, MS_MOVE, NULL);\n'
+              assert anchor_hold in s
+              hold = ('    if (access("/mnt/host/chroma-liuqin/HOLD", F_OK) == 0) {\n'
+                      '        log_msg("chroma hold: HOLD present, running /hold.sh instead of switch_root");\n'
+                      '        execl("/bin/busybox", "busybox", "sh", "/hold.sh", NULL);\n'
+                      '        log_msg("chroma hold: execl /hold.sh failed: %s", strerror(errno));\n'
+                      '    }\n')
+              s = s.replace(anchor_hold, hold + anchor_hold, 1)
               assert anchor2 in s
               child = ('    /* chroma debug: take one small snapshot only after loop root is mounted */\n'
                        '    {\n'
@@ -455,6 +463,29 @@ jobs:
           while true; do sleep 3600; done
           RSH
           chmod 755 /tmp/ird/report.sh
+          cat > /tmp/ird/hold.sh <<'HSH'
+          #!/bin/sh
+          PATH=/bin
+          export PATH
+          H=/mnt/host/chroma-liuqin/hold.log
+          D=/mnt/host/chroma-liuqin/hold-dmesg.log
+          : > "$H"
+          echo "hold start $(cat /proc/uptime)" >> "$H"
+          i=0
+          while [ "$i" -lt 60 ]; do
+            UP=$(cat /proc/uptime)
+            if cat /newroot/sbin/chromeos_startup >/dev/null 2>&1; then RC=ok; else RC=FAIL; fi
+            echo "i=$i up=$UP read=$RC" >> "$H"
+            busybox dmesg 2>/dev/null | busybox tail -c 65536 > "$D" 2>/dev/null
+            sleep 1
+            i=$((i+1))
+          done
+          echo "hold done $(cat /proc/uptime)" >> "$H"
+          sync
+          echo o > /proc/sysrq-trigger 2>/dev/null
+          while true; do sleep 3600; done
+          HSH
+          chmod 755 /tmp/ird/hold.sh
           ( cd /tmp/ird && find . -print0 | cpio --null -o -H newc --reproducible 2>/dev/null | gzip -9 ) > /tmp/initrd-new.img
           sudo install -m 0644 /tmp/initrd-new.img "$IRD"
           ls -lh "$IRD"
