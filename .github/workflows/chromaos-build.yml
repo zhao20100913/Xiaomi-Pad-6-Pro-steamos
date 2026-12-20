@@ -82,6 +82,32 @@ jobs:
           # 本机没有给它配套的密钥/TPM 环境，会卡在 loop1 后。去掉这个 flag，按普通 stateful 启动。
           sed -i 's/ --encrypted_stateful//' "$CHROMA/ChromaOS/common/patchers.py"
           grep -n 'chromeos_startup.bin' "$CHROMA/ChromaOS/common/patchers.py" | head -3
+          # FydeOS startup.conf also passes --encrypted_stateful in "$@"; removing only
+          # the wrapper's literal flag is insufficient. Patch the actual upstart caller.
+          python3 - "$CHROMA/ChromaOS/common/patchers.py" <<'PY3'
+          import sys, pathlib
+          p = pathlib.Path(sys.argv[1]); s = p.read_text()
+          old = '        notes.append("guarded /sbin/clobber-state for loopback safety")\n\n    return notes\n'
+          new = ('        notes.append("guarded /sbin/clobber-state for loopback safety")\n'
+                 '\n'
+                 '    startup_conf = rootfs / "etc/init/startup.conf"\n'
+                 '    if startup_conf.is_file():\n'
+                 '        conf = startup_conf.read_text(encoding="utf-8")\n'
+                 '        patched = conf.replace(" --encrypted_stateful", "")\n'
+                 '        if patched != conf:\n'
+                 '            startup_conf.write_text(patched, encoding="utf-8")\n'
+                 '            notes.append("removed --encrypted_stateful from /etc/init/startup.conf caller")\n'
+                 '\n'
+                 '    return notes\n')
+          if old in s:
+              s = s.replace(old, new, 1)
+              p.write_text(s)
+              print("patchers: startup.conf caller patch installed")
+          elif "removed --encrypted_stateful from /etc/init/startup.conf caller" in s:
+              print("patchers: startup.conf caller patch already installed")
+          else:
+              raise SystemExit("could not patch patch_chromeos_startup return block")
+          PY3
           # 给 chromeos_startup wrapper 加日志插桩（换根后说明它有没有跑完）
           python3 - "$CHROMA/ChromaOS/common/patchers.py" <<'PY2'
           import sys, pathlib
@@ -151,6 +177,15 @@ jobs:
                      '            _f = fopen(_bc, "w");\n'
                      '            if (_f) { fprintf(_f, "%d\\n", _n); fclose(_f); }\n'
                      '            log_msg("chroma report: boot count=%d", _n);\n'
+                     '            if (_n == 1) {\n'
+                     '                const char *_stale[] = { "kernel-live.log", "kernel-live2.log", "probe.log", "probe-status.txt", "heartbeat.txt", "startup.log" };\n'
+                     '                for (size_t _i = 0; _i < sizeof(_stale)/sizeof(_stale[0]); _i++) {\n'
+                     '                    char _path[256];\n'
+                     '                    snprintf(_path, sizeof(_path), "/mnt/host/chroma-liuqin/%s", _stale[_i]);\n'
+                     '                    unlink(_path);\n'
+                     '                }\n'
+                     '                log_msg("chroma report: cleared stale diagnostics for new boot cycle");\n'
+                     '            }\n'
                      '            if (_n >= 3) {\n'
                      '                _f = fopen(_bc, "w");\n'
                      '                if (_f) { fprintf(_f, "0\\n"); fclose(_f); }\n'
