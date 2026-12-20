@@ -155,6 +155,26 @@ jobs:
           else:
               raise SystemExit("ui-pre-start write block not found")
           PY5
+          # uipre 修好之后 Chrome 能启动了，但它因 GPU 不可用且“软件合成回退被禁用”而 FATAL 退出：
+          # /etc/ui.override 里 --disable-features=FallbackToSWIfGLES3NotSupported 把软回退关死了。
+          python3 - "$CHROMA/ChromaOS/common/patchers.py" <<'PY6'
+          import sys, pathlib
+          f = pathlib.Path(sys.argv[1]); t = f.read_text()
+          anchor = '            notes.append("injected DRM readiness wait into ui-pre-start")\n'
+          add = ('    ui_override = rootfs / "etc/ui.override"\n'
+                 '    if ui_override.is_file():\n'
+                 '        t2 = ui_override.read_text(encoding="utf-8")\n'
+                 '        n2 = t2.replace(" --disable-features=FallbackToSWIfGLES3NotSupported", "")\n'
+                 '        if n2 != t2:\n'
+                 '            ui_override.write_text(n2, encoding="utf-8")\n'
+                 '            notes.append("removed FallbackToSWIfGLES3NotSupported from ui.override")\n')
+          if "removed FallbackToSWIfGLES3NotSupported from ui.override" in t:
+              print("patchers: ui.override patch already installed")
+          elif anchor in t:
+              f.write_text(t.replace(anchor, anchor + add, 1)); print("patchers: ui.override FallbackToSW flag removed")
+          else:
+              raise SystemExit("ui-pre-start anchor not found for ui.override patch")
+          PY6
 
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
@@ -282,6 +302,14 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           bash scripts/fetch-runtime.sh
           bash firmware/fetch-wifi.sh
+          # GPU 固件：ChromaOS 底包没有 Adreno 730 的固件，msm_dpu 报 qcom/a730_sqe.fw 缺失。
+          mkdir -p /tmp/a730
+          for f in a730_sqe.fw a730_zap.mbn gmu_gen70000.bin; do
+            curl -fsSL --retry 3 -o "/tmp/a730/$f" "https://github.com/${{ github.repository }}/releases/download/fw-a730-v1/$f"
+          done
+          mkdir -p "$WORK/liuqin/firmware/qcom"
+          cp /tmp/a730/a730_sqe.fw /tmp/a730/a730_zap.mbn /tmp/a730/gmu_gen70000.bin "$WORK/liuqin/firmware/qcom/"
+          ls -l "$WORK/liuqin/firmware/qcom/" | head
           # 底包里 nfa765 这类条目权限是 0000，不放开的话后面 cp/tar 都会 EACCES。
           sudo chmod -R a+rX "$WORK/liuqin/firmware" || true
           stat -c '%U %G %a %n' "$WORK/liuqin/firmware/ath11k/WCN6855/hw2.0/nfa765" \
