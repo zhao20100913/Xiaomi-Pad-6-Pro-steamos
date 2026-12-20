@@ -93,18 +93,18 @@ jobs:
                  '    startup_conf = rootfs / "etc/init/startup.conf"\n'
                  '    if startup_conf.is_file():\n'
                  '        conf = startup_conf.read_text(encoding="utf-8")\n'
-                 '        patched = conf.replace(" --encrypted_stateful", "")\n'
+                 '        patched = conf.replace(" --encrypted_stateful", " --encrypted_stateful=false")\n'
                  '        patched = patched.replace("--verbosity=1", "--verbosity=2")\n'
                  '        if patched != conf:\n'
                  '            startup_conf.write_text(patched, encoding="utf-8")\n'
-                 '            notes.append("removed --encrypted_stateful from /etc/init/startup.conf caller")\n'
+                 '            notes.append("set encrypted_stateful=false in /etc/init/startup.conf caller")\n'
                  '\n'
                  '    return notes\n')
           if old in s:
               s = s.replace(old, new, 1)
               p.write_text(s)
               print("patchers: startup.conf caller patch installed")
-          elif "removed --encrypted_stateful from /etc/init/startup.conf caller" in s:
+          elif "set encrypted_stateful=false in /etc/init/startup.conf caller" in s:
               print("patchers: startup.conf caller patch already installed")
           else:
               raise SystemExit("could not patch patch_chromeos_startup return block")
