@@ -117,12 +117,19 @@ jobs:
                  '                "LOG=/mnt/chroma_host/chroma-liuqin/startup.log\\n"\n'
                  '                "LOG2=/mnt/stateful_partition/chroma-debug/startup.log\\n"\n'
                  '                "mkdir -p /mnt/stateful_partition/chroma-debug 2>/dev/null\\n"\n'
+                 '                "if [ -e /mnt/chroma_host/chroma-liuqin/SKIPSTARTUP ]; then\\n"\n'
+                 '                "  echo \\"chroma startup: SKIPSTARTUP present; skipping chromeos_startup.bin\\" > /dev/kmsg\\n"\n'
+                 '                "  sleep 600\\n"\n'
+                 '                "  exit 0\\n"\n'
+                 '                "fi\\n"\n'
                  '                "echo \\"== startup begin $(date)\\" >> \\"$LOG2\\" 2>/dev/null\\n"\n'
                  '                "echo \\"== startup begin $(date)\\" >> \\"$LOG\\" 2>/dev/null\\n"\n'
+                 '                "echo \\"chroma startup wrapper: begin\\" > /dev/kmsg\\n"\n'
                  '                "/sbin/chromeos_startup.bin \\"$@\\"\\n"\n'
                  '                "__rc=$?\\n"\n'
                  '                "echo \\"== startup end rc=$__rc\\" >> \\"$LOG\\" 2>/dev/null\\n"\n'
                  '                "echo \\"== startup end rc=$__rc\\" >> \\"$LOG2\\" 2>/dev/null\\n"\n'
+                 '                "echo \\"chroma startup wrapper: end rc=$__rc\\" > /dev/kmsg\\n"\n'
                  '                "exit $__rc\\n",\n')
           if old in t:
               f.write_text(t.replace(old, new, 1)); print("patchers: startup wrapper instrumented")
