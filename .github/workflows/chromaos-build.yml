@@ -123,6 +123,7 @@ jobs:
                  '                "  sleep 600\\n"\n'
                  '                "  exit 0\\n"\n'
                  '                "fi\\n"\n'
+                 '                "echo 0 > /mnt/chroma_host/chroma-liuqin/bootcount 2>/dev/null\\n"\n'
                  '                "echo \\"== startup begin $(date)\\" >> \\"$LOG2\\" 2>/dev/null\\n"\n'
                  '                "echo \\"== startup begin $(date)\\" >> \\"$LOG\\" 2>/dev/null\\n"\n'
                  '                "echo \\"chroma startup wrapper: begin\\" > /dev/kmsg\\n"\n'
