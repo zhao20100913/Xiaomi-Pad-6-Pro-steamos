@@ -139,6 +139,22 @@ jobs:
           else:
               print("patchers: WRAPPER PATTERN NOT FOUND")
           PY2
+          # ui-pre-start 在我们的环境里以 status 2 失败（ui 作业 19s 启动、38s 失败退出）。
+          # 给 ui-pre-start 关掉 set -e 并把 xtrace 写到宿主盘，既拿到失败的命令，也让它继续跑完启动 session_manager。
+          python3 - "$CHROMA/ChromaOS/common/patchers.py" <<'PY5'
+          import sys, pathlib
+          f = pathlib.Path(sys.argv[1]); t = f.read_text()
+          old = '            txt = txt.rstrip() + "\\n" + ui_snippet\n            ui_pre.write_text(txt, encoding="utf-8")\n'
+          new = ('            txt = txt.rstrip() + "\\n" + ui_snippet\n'
+                 '            txt = txt.replace("set -e\\n", "set +e\\nexec 2>>/mnt/chroma_host/chroma-liuqin/uipre.log\\nset -x\\n", 1)\n'
+                 '            ui_pre.write_text(txt, encoding="utf-8")\n')
+          if old in t:
+              f.write_text(t.replace(old, new, 1)); print("patchers: ui-pre-start traced + set +e")
+          elif "uipre.log" in t:
+              print("patchers: ui-pre-start trace already installed")
+          else:
+              raise SystemExit("ui-pre-start write block not found")
+          PY5
 
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
