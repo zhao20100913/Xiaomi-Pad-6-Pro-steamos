@@ -99,6 +99,12 @@ jobs:
           CONFIG_NULL_TTY=y
           CONFIG_HOTPLUG_PCI_PCIE=y
           CONFIG_GPIO_SHARED_PROXY=y
+          # SM8475 使用 SM8450 系列显示时钟控制器；必须在 early boot 内建，避免模块尚未加载时 clk_disable_unused 关钟
+          CONFIG_SM_DISPCC_8450=y
+          # ChromaOS 环回 initramfs 清单要求的 RAM block 设备
+          CONFIG_BLK_DEV_RAM=y
+          # 早期接管可能仍启用 SoC watchdog；内建驱动以便内核接管后能持续喂狗
+          CONFIG_QCOM_WDT=y
           CONFIG_DRM_VKMS=m
           CONFIG_NETFILTER_XT_MATCH_BPF=m
           CONFIG_NETFILTER_XT_MATCH_POLICY=m
