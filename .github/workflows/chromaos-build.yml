@@ -94,6 +94,7 @@ jobs:
                  '    if startup_conf.is_file():\n'
                  '        conf = startup_conf.read_text(encoding="utf-8")\n'
                  '        patched = conf.replace(" --encrypted_stateful", "")\n'
+                 '        patched = patched.replace("--verbosity=1", "--verbosity=2")\n'
                  '        if patched != conf:\n'
                  '            startup_conf.write_text(patched, encoding="utf-8")\n'
                  '            notes.append("removed --encrypted_stateful from /etc/init/startup.conf caller")\n'
