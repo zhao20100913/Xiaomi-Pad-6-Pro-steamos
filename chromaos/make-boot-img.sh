@@ -41,7 +41,7 @@ rootwait ro noresume chromiumos.allow_overlayfs cros_efi cros_debug enforcing=0
 cpuidle.governor=teo chroma.partlabel=$PARTLABEL chroma.img=$IMGPATH chroma.rootpart=$ROOTPART"
 
 # 面板/显示这些是 kit 内核的模块参数，缺了两块屏大概率不亮。去掉 systemd 专用的那几个。
-HW_OPTS="initcall_blacklist=simplefb_driver_init qcom_q6v5_pas.slpi_auto_boot=0
+HW_OPTS="clk_ignore_unused initcall_blacklist=simplefb_driver_init qcom_q6v5_pas.slpi_auto_boot=0
 deferred_probe_timeout=60 msm.liuqin_oem_video_order=1 msm.liuqin_oem_shutdown_order=1
 msm.liuqin_cmd_dma_schedule=1
 panel_novatek_nt36532.liuqin_skip_power_on_wait=1
