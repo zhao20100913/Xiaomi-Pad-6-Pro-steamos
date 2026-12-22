@@ -63,6 +63,41 @@ jobs:
           done < "$RUNNER_TEMP/patches.txt"
           echo "applied $n patches"
 
+      - name: 给 CS35L41 加“无每机校准文件时用固件默认校准”的回退
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("linux/sound/soc/codecs/cs35l41.c"); s = p.read_text()
+          old1 = ("	ret = request_firmware_direct(&fw, filename, cs35l41->dev);\n"
+                  "	if (ret)\n"
+                  "	\tgoto mute;\n")
+          new1 = ("	ret = request_firmware_direct(&fw, filename, cs35l41->dev);\n"
+                  "	if (ret) {\n"
+                  "	\tdev_warn(cs35l41->dev,\n"
+                  "	\t\t \"Speaker calibration %s missing, using firmware default: %d\\n\",\n"
+                  "	\t\t filename, ret);\n"
+                  "	\tWRITE_ONCE(cs35l41->liuqin_calibration_loaded, true);\n"
+                  "	\treturn 0;\n"
+                  "	}\n")
+          if old1 not in s:
+              raise SystemExit("cs35l41: calr request block not found")
+          s = s.replace(old1, new1, 1)
+          old2 = ("	if (strcmp(dsp->component->card->name, \"Xiaomi-Pad-6-Pro\"))\n"
+                  "	\treturn 0;\n"
+                  "	/* These flags=0 controls read hardware once running.")
+          new2 = ("	if (strcmp(dsp->component->card->name, \"Xiaomi-Pad-6-Pro\"))\n"
+                  "	\treturn 0;\n"
+                  "	if (!cs35l41->liuqin_calr)\n"
+                  "	\treturn 0;\n"
+                  "	/* These flags=0 controls read hardware once running.")
+          if old2 not in s:
+              raise SystemExit("cs35l41: post_run verify block not found")
+          s = s.replace(old2, new2, 1)
+          p.write_text(s)
+          print("cs35l41: missing-calr fallback patch applied")
+          PY
+
       - name: 准备 ChromaOS 打包脚本
         run: |
           set -euxo pipefail
