@@ -330,6 +330,21 @@ jobs:
           mkdir -p "$WORK/liuqin/firmware/qcom"
           cp /tmp/a730/a730_sqe.fw /tmp/a730/a730_zap.mbn /tmp/a730/gmu_gen70000.bin "$WORK/liuqin/firmware/qcom/"
           ls -l "$WORK/liuqin/firmware/qcom/" | head
+          # 音频/视频固件：CS35L41 保护程序 + 四颗功放的调音（原厂），以及 VPU 视频固件。
+          mkdir -p /tmp/fwadd/cirrus /tmp/fwadd/vpu
+          for f in cs35l41-dsp1-spk-prot.wmfw cs35l41-dsp1-spk-prot-tl.bin cs35l41-dsp1-spk-prot-tr.bin cs35l41-dsp1-spk-prot-bl.bin cs35l41-dsp1-spk-prot-br.bin; do
+            curl -fsSL --retry 3 -o "/tmp/fwadd/cirrus/$f" "https://github.com/${{ github.repository }}/releases/download/fw-cirrus-vpu-v1/$f"
+          done
+          curl -fsSL --retry 3 -o /tmp/fwadd/vpu/vpu20_4v.mbn "https://github.com/${{ github.repository }}/releases/download/fw-cirrus-vpu-v1/vpu20_4v.mbn"
+          mkdir -p "$WORK/liuqin/firmware/cirrus" "$WORK/liuqin/firmware/updates/qcom/vpu" "$WORK/liuqin/firmware/qcom/vpu"
+          cp /tmp/fwadd/cirrus/* "$WORK/liuqin/firmware/cirrus/"
+          cp /tmp/fwadd/vpu/vpu20_4v.mbn "$WORK/liuqin/firmware/updates/qcom/vpu/"
+          cp /tmp/fwadd/vpu/vpu20_4v.mbn "$WORK/liuqin/firmware/qcom/vpu/"
+          # 蓝牙 WCN6855：驱动先请求 qca/wcnhpnv21g.bin 再回退 qca/hpnv21g.bin，补个别名省一次失败。
+          if [ -f "$WORK/liuqin/firmware/qca/hpnv21g.bin" ] && [ ! -f "$WORK/liuqin/firmware/qca/wcnhpnv21g.bin" ]; then
+            cp "$WORK/liuqin/firmware/qca/hpnv21g.bin" "$WORK/liuqin/firmware/qca/wcnhpnv21g.bin"
+          fi
+          ls -l "$WORK/liuqin/firmware/cirrus/" "$WORK/liuqin/firmware/updates/qcom/vpu/"
           # 底包里 nfa765 这类条目权限是 0000，不放开的话后面 cp/tar 都会 EACCES。
           sudo chmod -R a+rX "$WORK/liuqin/firmware" || true
           stat -c '%U %G %a %n' "$WORK/liuqin/firmware/ath11k/WCN6855/hw2.0/nfa765" \
