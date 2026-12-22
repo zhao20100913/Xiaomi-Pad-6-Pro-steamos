@@ -21,6 +21,7 @@ OUT="${2:?用法: pack-firmware.sh <固件池目录> <输出文件>}"
 # GPU / DSP / WLAN / BT / 触控 / 法规库。顺序无所谓。
 DEFAULT_PATHS="qcom/sm8475 qcom/sm8450 qcom/a730_zap.mbn qcom/a730_zap.mdt
 qcom/a730_sqe.fw qcom/a730_sqe.mdt qcom/a730_gmu.bin qcom/gmu_gen70000.bin
+qcom/vpu updates/qcom/vpu cirrus
 ath11k/WCN6855 qca qca6490 novatek regulatory.db regulatory.db.p7s"
 PATHS="${PATHS:-$DEFAULT_PATHS}"
 
