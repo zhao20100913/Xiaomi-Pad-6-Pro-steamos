@@ -345,6 +345,16 @@ jobs:
             cp "$WORK/liuqin/firmware/qca/hpnv21g.bin" "$WORK/liuqin/firmware/qca/wcnhpnv21g.bin"
           fi
           ls -l "$WORK/liuqin/firmware/cirrus/" "$WORK/liuqin/firmware/updates/qcom/vpu/"
+          # Wi-Fi：WCN6855 hw2.1 需要原厂 amss/m3/regdb/board-2（linux-firmware 的 amss 会让 MHI 等不到 mission mode，-110）。
+          mkdir -p /tmp/ath11k
+          for f in amss.bin board-2.bin m3.bin regdb.bin; do
+            curl -fsSL --retry 3 -o "/tmp/ath11k/$f" "https://github.com/${{ github.repository }}/releases/download/fw-ath11k-vendor-v1/$f"
+            for rev in hw2.0 hw2.1; do
+              mkdir -p "$WORK/liuqin/firmware/updates/ath11k/WCN6855/$rev"
+              cp "/tmp/ath11k/$f" "$WORK/liuqin/firmware/updates/ath11k/WCN6855/$rev/$f"
+            done
+          done
+          ls -l "$WORK/liuqin/firmware/updates/ath11k/WCN6855/hw2.1/"
           # 底包里 nfa765 这类条目权限是 0000，不放开的话后面 cp/tar 都会 EACCES。
           sudo chmod -R a+rX "$WORK/liuqin/firmware" || true
           stat -c '%U %G %a %n' "$WORK/liuqin/firmware/ath11k/WCN6855/hw2.0/nfa765" \
