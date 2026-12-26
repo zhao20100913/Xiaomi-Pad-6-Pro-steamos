@@ -340,6 +340,10 @@ jobs:
           cp /tmp/fwadd/cirrus/* "$WORK/liuqin/firmware/cirrus/"
           cp /tmp/fwadd/vpu/vpu20_4v.mbn "$WORK/liuqin/firmware/updates/qcom/vpu/"
           cp /tmp/fwadd/vpu/vpu20_4v.mbn "$WORK/liuqin/firmware/qcom/vpu/"
+          # 音频拓扑：用 kit 当前 3-PCM 版覆盖底包里的旧 2-PCM 拓扑（含 DP 播放）。
+          mkdir -p "$WORK/liuqin/firmware/qcom/sm8450"
+          curl -fsSL --retry 3 -o "$WORK/liuqin/firmware/qcom/sm8450/Xiaomi-Pad-6-Pro-tplg.bin"             "https://github.com/${{ github.repository }}/releases/download/fw-audio-tplg-v1/Xiaomi-Pad-6-Pro-tplg.bin"
+          ls -l "$WORK/liuqin/firmware/qcom/sm8450/"
           # 蓝牙 WCN6855：驱动先请求 qca/wcnhpnv21g.bin 再回退 qca/hpnv21g.bin，补个别名省一次失败。
           if [ -f "$WORK/liuqin/firmware/qca/hpnv21g.bin" ] && [ ! -f "$WORK/liuqin/firmware/qca/wcnhpnv21g.bin" ]; then
             cp "$WORK/liuqin/firmware/qca/hpnv21g.bin" "$WORK/liuqin/firmware/qca/wcnhpnv21g.bin"
