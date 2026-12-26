@@ -98,6 +98,32 @@ jobs:
           print("cs35l41: missing-calr fallback patch applied")
           PY
 
+      - name: 触屏补 ABS_X/ABS_Y（ChromeOS 的 Chrome 判定触摸屏需要）
+        run: |
+          set -euxo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("linux/drivers/input/touchscreen/nt36523/nt36xxx.c"); s = p.read_text()
+          old = ("	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_X, 0, ts->abs_x_max - 1, 0, 0);\n"
+                 "	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
+                 "}\n")
+          new = ("	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_X, 0, ts->abs_x_max - 1, 0, 0);\n"
+                 "	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
+                 "	\t/* ChromeOS Chrome requires legacy ABS_X/ABS_Y plus INPUT_PROP_DIRECT\n"
+                 "	\t * to classify a device as a touchscreen\n"
+                 "	\t * (EventDeviceInfo::HasTouchscreen); without them it opens the\n"
+                 "	\t * device as a generic evdev device and drops the MT events.\n"
+                 "	\t */\n"
+                 "	\tinput_set_abs_params(ts->input_dev, ABS_X, 0, ts->abs_x_max - 1, 0, 0);\n"
+                 "	\tinput_set_abs_params(ts->input_dev, ABS_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
+                 "}\n")
+          if old not in s:
+              raise SystemExit("nt36xxx: abs params block not found")
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          print("nt36xxx: ABS_X/ABS_Y added for ChromeOS touchscreen classification")
+          PY
+
       - name: 准备 ChromaOS 打包脚本
         run: |
           set -euxo pipefail
