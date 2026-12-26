@@ -185,6 +185,10 @@ jobs:
           CONFIG_CRYPTO_USER_API=y
           CONFIG_CRYPTO_USER_API_SKCIPHER=y
           CONFIG_CRYPTO_USER_API_HASH=y
+          # TPM 软件模拟器 (tpm2-simulator) 的 pre-start 要 modprobe tpm_vtpm_proxy；
+          # 缺它 -> pre-start 失败 -> 没有 TPM -> hwsec "No backend" -> cryptohome 挂载用户
+          # vault 失败 (kLocUserSessionMountFailedInMountVault) -> 在线/本地账号都登不进去
+          CONFIG_TCG_VTPM_PROXY=y
           CFG
           # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
           LOCALVERSION="-liuqin-fedora-v73" \
