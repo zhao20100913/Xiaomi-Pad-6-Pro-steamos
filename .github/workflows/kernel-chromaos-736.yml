@@ -189,6 +189,9 @@ jobs:
           # 缺它 -> pre-start 失败 -> 没有 TPM -> hwsec "No backend" -> cryptohome 挂载用户
           # vault 失败 (kLocUserSessionMountFailedInMountVault) -> 在线/本地账号都登不进去
           CONFIG_TCG_VTPM_PROXY=y
+          # cryptohome 新用户 vault 用 fscrypt (FS_ENCRYPTION)；缺它时 PreparePersistentVault 在
+          # OOP mount helper 里失败 (kLocUserSessionMountFailedInMountVault/455) -> 登录卡"请稍候"后回登录页
+          CONFIG_FS_ENCRYPTION=y
           CFG
           # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
           LOCALVERSION="-liuqin-fedora-v73" \
