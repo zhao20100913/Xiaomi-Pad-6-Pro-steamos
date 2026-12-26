@@ -104,18 +104,18 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           p = Path("linux/drivers/input/touchscreen/nt36523/nt36xxx.c"); s = p.read_text()
-          old = ("	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_X, 0, ts->abs_x_max - 1, 0, 0);\n"
-                 "	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
+          old = ("\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_X, 0, ts->abs_x_max - 1, 0, 0);\n"
+                 "\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
                  "}\n")
-          new = ("	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_X, 0, ts->abs_x_max - 1, 0, 0);\n"
-                 "	\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
-                 "	\t/* ChromeOS Chrome requires legacy ABS_X/ABS_Y plus INPUT_PROP_DIRECT\n"
-                 "	\t * to classify a device as a touchscreen\n"
-                 "	\t * (EventDeviceInfo::HasTouchscreen); without them it opens the\n"
-                 "	\t * device as a generic evdev device and drops the MT events.\n"
-                 "	\t */\n"
-                 "	\tinput_set_abs_params(ts->input_dev, ABS_X, 0, ts->abs_x_max - 1, 0, 0);\n"
-                 "	\tinput_set_abs_params(ts->input_dev, ABS_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
+          new = ("\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_X, 0, ts->abs_x_max - 1, 0, 0);\n"
+                 "\tinput_set_abs_params(ts->input_dev, ABS_MT_POSITION_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
+                 "\t/* ChromeOS Chrome requires legacy ABS_X/ABS_Y plus INPUT_PROP_DIRECT\n"
+                 "\t * to classify a device as a touchscreen\n"
+                 "\t * (EventDeviceInfo::HasTouchscreen); without them it opens the\n"
+                 "\t * device as a generic evdev device and drops the MT events.\n"
+                 "\t */\n"
+                 "\tinput_set_abs_params(ts->input_dev, ABS_X, 0, ts->abs_x_max - 1, 0, 0);\n"
+                 "\tinput_set_abs_params(ts->input_dev, ABS_Y, 0, ts->abs_y_max - 1, 0, 0);\n"
                  "}\n")
           if old not in s:
               raise SystemExit("nt36xxx: abs params block not found")
