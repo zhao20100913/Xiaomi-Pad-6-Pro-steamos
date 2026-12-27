@@ -81,7 +81,7 @@ jobs:
           # FydeOS 的 chromeos_startup 带 --encrypted_stateful 时会进入“加密 stateful”流程，
           # 本机没有给它配套的密钥/TPM 环境，会卡在 loop1 后。去掉这个 flag，按普通 stateful 启动。
           sed -i 's/ --encrypted_stateful//' "$CHROMA/ChromaOS/common/patchers.py"
-          grep -n 'chromeos_startup.bin' "$CHROMA/ChromaOS/common/patchers.py" | head -3
+          grep -n 'chromeos_startup.bin' "$CHROMA/ChromaOS/common/patchers.py" | head -3 || true
           # FydeOS startup.conf also passes --encrypted_stateful in "$@"; removing only
           # the wrapper's literal flag is insufficient. Patch the actual upstart caller.
           python3 - "$CHROMA/ChromaOS/common/patchers.py" <<'PY3'
@@ -434,7 +434,7 @@ jobs:
                             'li.lo_flags = LO_FLAGS_PARTSCAN | LO_FLAGS_DIRECT_IO;', 1)
           p.write_text(s)
           PY
-          grep -n "log_file_fd\|dump_kernel_log\|kernel-live\|LO_FLAGS_DIRECT_IO" "$CHROMA/ChromaOS/initramfs/init.c" | head
+          grep -n "log_file_fd\|dump_kernel_log\|kernel-live\|LO_FLAGS_DIRECT_IO" "$CHROMA/ChromaOS/initramfs/init.c" | head || true
 
       - name: 取 kernel-out
         if: inputs.kernel_pkg_release == ''
@@ -458,7 +458,7 @@ jobs:
               "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o /tmp/k.zip
             unzip -q -o /tmp/k.zip -d "$KERNEL_DIR"
           fi
-          ls -l "$KERNEL_DIR" | head
+          ls -l "$KERNEL_DIR" | head || true
 
       - name: 填固件池（上游 v0.6.0 + WCN6855）
         run: |
@@ -473,7 +473,7 @@ jobs:
           done
           mkdir -p "$WORK/liuqin/firmware/qcom"
           cp /tmp/a730/a730_sqe.fw /tmp/a730/a730_zap.mbn /tmp/a730/gmu_gen70000.bin "$WORK/liuqin/firmware/qcom/"
-          ls -l "$WORK/liuqin/firmware/qcom/" | head
+          ls -l "$WORK/liuqin/firmware/qcom/" | head || true
           # 音频/视频固件：CS35L41 保护程序 + 四颗功放的调音（原厂），以及 VPU 视频固件。
           mkdir -p /tmp/fwadd/cirrus /tmp/fwadd/vpu
           for f in cs35l41-dsp1-spk-prot.wmfw cs35l41-dsp1-spk-prot-tl.bin cs35l41-dsp1-spk-prot-tr.bin cs35l41-dsp1-spk-prot-bl.bin cs35l41-dsp1-spk-prot-br.bin; do
@@ -559,7 +559,7 @@ jobs:
           if [ -n "${{ inputs.kernel_pkg_release }}" ]; then
             KREL=$(cat "$DEV/kernel/kernel.release")
           else
-            KREL=$(cat "$KERNEL_DIR/kernel.release" 2>/dev/null || ls "$KERNEL_DIR/modules" | head -1)
+            KREL=$(cat "$KERNEL_DIR/kernel.release" 2>/dev/null || ls "$KERNEL_DIR/modules" | head -1 || true)
           fi
           echo "KREL=$KREL"
           sed -i "s|^  version: .*|  version: $KREL|" "$DEV/device.yaml"
@@ -586,7 +586,7 @@ jobs:
           ls -lh "$WORK/fydeos.zip"
           mkdir -p "$WORK/fydeos"
           unzip -q -o "$WORK/fydeos.zip" -d "$WORK/fydeos"
-          find "$WORK/fydeos" -maxdepth 2 -type f -printf '%p %s\n' | head -10
+          find "$WORK/fydeos" -maxdepth 2 -type f -printf '%p %s\n' | head -10 || true
 
       - name: 校验设备包
         run: |
@@ -597,8 +597,8 @@ jobs:
       - name: 构建镜像
         run: |
           set -euxo pipefail
-          VMDK=$(find "$WORK/fydeos" -type f \( -name '*.vmdk' -o -name '*.ova' -o -name '*.img' \) | head -1)
-          [ -n "$VMDK" ] || { echo "压缩包里没有 vmdk/ova/img"; find "$WORK/fydeos" | head -20; exit 1; }
+          VMDK=$(find "$WORK/fydeos" -type f \( -name '*.vmdk' -o -name '*.ova' -o -name '*.img' \) | head -1 || true)
+          [ -n "$VMDK" ] || { echo "压缩包里没有 vmdk/ova/img"; find "$WORK/fydeos" | head -20 || true; exit 1; }
           echo "VMWARE=$VMDK"
           cd "$CHROMA/build"
           sudo ./compile.sh BOARD=xiaomi-liuqin TASK=image \
@@ -699,7 +699,7 @@ jobs:
           ln -s functions/mass_storage.0 configs/c.1/mass_storage.0 2>/dev/null
           i=0
           while [ $i -lt 50 ]; do
-            U=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+            U=$(ls /sys/class/udc 2>/dev/null | head -n 1 || true)
             [ -n "$U" ] && break
             sleep 0.2
             i=$((i+1))
@@ -750,7 +750,7 @@ jobs:
       - name: 产物
         run: |
           set -euxo pipefail
-          find "$WORK/out" -maxdepth 3 -printf '%y %p %s\n' | head -30
+          find "$WORK/out" -maxdepth 3 -printf '%y %p %s\n' | head -30 || true
           du -sh "$WORK/out" || true
 
       - uses: actions/upload-artifact@v4
