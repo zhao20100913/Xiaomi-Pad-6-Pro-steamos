@@ -196,7 +196,7 @@ jobs:
               raise SystemExit("boot-time wait patterns not found")
           PY7
 
-      - name: 给 ChromaOS cros-container 打补丁（resolv.conf 符号链接、异常上报、断点续装）
+      - name: 给 ChromaOS cros-container 打补丁（resolv.conf 符号链接、异常上报、断点续装、anchor argv0、用户名净化、stderr 落日志）
         run: |
           set -euxo pipefail
           python3 - "$CHROMA/ChromaOS/common/cros-container/dev_image/lib/cros-container" <<'PYCC'
@@ -289,6 +289,30 @@ jobs:
           '''
           assert old6 in s, "markerwrite"
           s = s.replace(old6, new6, 1)
+
+          # 4) anchor must exec python3 with argv[0] intact (exec -a cros_anchor breaks Debian python3 prefix lookup)
+          olda = r"""            "exec -a cros_anchor /usr/bin/python3 -c '\n"
+                      "import os, signal, time\n"
+          """
+          newa = r"""            "exec /usr/bin/python3 -c '\n"
+                      "import os, signal, time  # cros_anchor\n"
+          """
+          assert olda in s, "anchor argv0"
+          s = s.replace(olda, newa, 1)
+          # 5) capture anchor stderr to the container log for diagnostics
+          olds = r"""            stdin=subprocess.DEVNULL,
+                      stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL,
+                      start_new_session=True,
+          """
+          news = r"""            stdin=subprocess.DEVNULL,
+                      stdout=subprocess.DEVNULL,
+                      stderr=open("/var/log/cros-containerd.log", "ab"),
+                      start_new_session=True,
+          """
+          assert olds in s, "popen stderr"
+          s = s.replace(olds, news, 1)
+
           oldc = '            subprocess.run(["chroot", ROOT_SRC, "/bin/bash", "-c", setup_script], check=True)\n'
           newc = (
               '            bs_mnt = "/run/cros-bootstrap"\n'
@@ -337,9 +361,22 @@ jobs:
           '''
           assert old in t, "exc"
           t = t.replace(old, new, 1)
+          oldu = '        u = pb.get_str(f, 4) or self.state.get("username", "chronos")\n        log(f"VmCicerone.SetUpLxdContainerUser username={u}")\n'
+          newu = '        u = pb.get_str(f, 4) or self.state.get("username", "chronos")\n        if (not u or len(u) > 32 or not ("a" <= u[0] <= "z") or\n                not all(("a" <= c <= "z") or ("0" <= c <= "9") or c in "_-" for c in u)):\n            u = "chronos"\n        log(f"VmCicerone.SetUpLxdContainerUser username={u}")\n'
+          assert oldu in t, "username sanitize anchor"
+          t = t.replace(oldu, newu, 1)
+
+          oldvm = '        username = pb.get_str(f, 3) or self.state.get("username", "chronos")\n        log(f"VmConcierge.SetUpVmUser username={username}")\n'
+          newvm = '        username = pb.get_str(f, 3) or self.state.get("username", "chronos")\n        if (not username or len(username) > 32 or not ("a" <= username[0] <= "z") or\n                not all(("a" <= c <= "z") or ("0" <= c <= "9") or c in "_-" for c in username)):\n            username = "chronos"\n        log(f"VmConcierge.SetUpVmUser username={username}")\n'
+          assert oldvm in t, "vm user sanitize anchor"
+          t = t.replace(oldvm, newvm, 1)
+          oldls = '            d = json.load(open(STATE_FILE))\n            default.update(d)\n'
+          newls = '            d = json.load(open(STATE_FILE))\n            default.update(d)\n            _u = default.get("username")\n            if not (isinstance(_u, str) and _u and len(_u) <= 32 and "a" <= _u[0] <= "z" and\n                    all(("a" <= c <= "z") or ("0" <= c <= "9") or c in "_-" for c in _u)):\n                default["username"] = "chronos"\n'
+          assert oldls in t, "load_state sanitize anchor"
+          t = t.replace(oldls, newls, 1)
           q.write_text(t)
           print("patched cros-container python")
-
+          PYCC
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
           set -euxo pipefail
