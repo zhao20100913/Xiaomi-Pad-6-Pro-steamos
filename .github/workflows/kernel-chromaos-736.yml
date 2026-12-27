@@ -192,6 +192,11 @@ jobs:
           # cryptohome 新用户 vault 用 fscrypt (FS_ENCRYPTION)；缺它时 PreparePersistentVault 在
           # OOP mount helper 里失败 (kLocUserSessionMountFailedInMountVault/455) -> 登录卡"请稍候"后回登录页
           CONFIG_FS_ENCRYPTION=y
+          # ARC (Android) 容器 run_oci 需要 cgroup v1 的 cpuset/memory 控制器；
+          # 新内核默认关掉 v1（CONFIG_*_V1），缺它 run_oci 报
+          # "Failed to create parent cgroup /sys/fs/cgroup/cpuset" -> ARC 起不来
+          CONFIG_MEMCG_V1=y
+          CONFIG_CPUSETS_V1=y
           CFG
           # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
           LOCALVERSION="-liuqin-fedora-v73" \
