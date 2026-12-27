@@ -289,6 +289,17 @@ jobs:
           '''
           assert old6 in s, "markerwrite"
           s = s.replace(old6, new6, 1)
+          oldc = '            subprocess.run(["chroot", ROOT_SRC, "/bin/bash", "-c", setup_script], check=True)\n'
+          newc = (
+              '            bs_mnt = "/run/cros-bootstrap"\n'
+              '            os.makedirs(bs_mnt, exist_ok=True)\n'
+              '            if not self._is_mountpoint(bs_mnt):\n'
+              '                subprocess.run(["mount", "--rbind", ROOT_SRC, bs_mnt], check=True)\n'
+              '                subprocess.run(["mount", "-o", "remount,exec,dev,suid", bs_mnt], check=True)\n'
+              '            subprocess.run(["chroot", bs_mnt, "/bin/bash", "-c", setup_script], check=True)\n'
+          )
+          assert oldc in s, "chroot anchor"
+          s = s.replace(oldc, newc, 1)
           p.write_text(s)
           q = base / "cros_containerd.py"; t = q.read_text()
           old = '''                except Exception as exc:
@@ -328,7 +339,6 @@ jobs:
           t = t.replace(old, new, 1)
           q.write_text(t)
           print("patched cros-container python")
-          PYCC
 
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
