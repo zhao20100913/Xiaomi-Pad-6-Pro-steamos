@@ -44,6 +44,10 @@ chrome:
   add_flags:
   - --ignore-gpu-blocklist
   - --enable-gpu-rasterization
+  # 这台平板没有 EC/keyboard，Chrome 处于 clamshell 模式：按电源键走笔记本逻辑
+  # 会直接弹电源菜单（锁定/关机/重启）而不熄屏。强制平板的电源键行为：
+  # 短按(<0.5s) = 熄屏+锁定；长按(>0.5s) = 电源菜单。
+  - --force-tablet-power-button
 overlays:
   rootfs: rootfs-overlay
   state: state-overlay
