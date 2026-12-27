@@ -196,6 +196,140 @@ jobs:
               raise SystemExit("boot-time wait patterns not found")
           PY7
 
+      - name: 给 ChromaOS cros-container 打补丁（resolv.conf 符号链接、异常上报、断点续装）
+        run: |
+          set -euxo pipefail
+          python3 - "$CHROMA/ChromaOS/common/cros-container/dev_image/lib/cros-container" <<'PYCC'
+          import os, pathlib, sys
+          base = pathlib.Path(sys.argv[1])
+          p = base / "container_mgr.py"; s = p.read_text()
+          old1 = '        resolv = os.path.join(ROOT_SRC, "etc/resolv.conf")\n        with open(resolv, "w", encoding="utf-8") as f:\n'
+          new1 = '        resolv = os.path.join(ROOT_SRC, "etc/resolv.conf")\n        os.makedirs(os.path.dirname(resolv), exist_ok=True)\n        if os.path.lexists(resolv):\n            os.unlink(resolv)\n        with open(resolv, "w", encoding="utf-8") as f:\n'
+          assert old1 in s, "resolv1"
+          s = s.replace(old1, new1, 1)
+          old2 = '        resolv = os.path.join(ROOT_MNT, "etc/resolv.conf")\n        with open(resolv, "w", encoding="utf-8") as f:\n'
+          new2 = '        resolv = os.path.join(ROOT_MNT, "etc/resolv.conf")\n        if os.path.lexists(resolv):\n            os.unlink(resolv)\n        with open(resolv, "w", encoding="utf-8") as f:\n'
+          assert old2 in s, "resolv2"
+          s = s.replace(old2, new2, 1)
+          old3 = '''        if os.path.exists(os.path.join(ROOT_SRC, "bin/bash")):
+                      if progress_cb:
+                          progress_cb(100, "Debian 13 rootfs already installed")
+                      return
+          '''
+          new3 = '''        marker = os.path.join(ROOT_SRC, "etc/cros-bootstrap.complete")
+                  if os.path.exists(os.path.join(ROOT_SRC, "bin/bash")) and os.path.exists(marker):
+                      if progress_cb:
+                          progress_cb(100, "Debian 13 rootfs already installed")
+                      return
+                  resume_existing = os.path.exists(os.path.join(ROOT_SRC, "bin/bash"))
+          '''
+          assert old3 in s, "marker"
+          s = s.replace(old3, new3, 1)
+          old4 = '''        chosen_tar = next((p for p in local_candidates if p and os.path.isfile(p)), None)
+                  cleanup_tar = False
+                  if not chosen_tar:
+          '''
+          new4 = '''        chosen_tar = next((p for p in local_candidates if p and os.path.isfile(p)), None)
+                  cleanup_tar = False
+                  if resume_existing:
+                      chosen_tar = None
+                      if progress_cb:
+                          progress_cb(65, "Reusing extracted Debian 13 rootfs...")
+                  elif not chosen_tar:
+          '''
+          assert old4 in s, "chosen_tar"
+          s = s.replace(old4, new4, 1)
+          old5 = '''        if progress_cb:
+                      progress_cb(65, f"Extracting {os.path.basename(chosen_tar)}...")
+                  os.makedirs(ROOT_SRC, exist_ok=True)
+                  tar_cmd = ["tar", "--numeric-owner"]
+                  if chosen_tar.endswith(".zst") or chosen_tar.endswith(".tzst"):
+                      tar_cmd.append("--zstd")
+                  elif chosen_tar.endswith(".xz"):
+                      tar_cmd.append("-J")
+                  elif chosen_tar.endswith(".gz") or chosen_tar.endswith(".tgz"):
+                      tar_cmd.append("-z")
+                  tar_cmd += ["-xf", chosen_tar, "-C", ROOT_SRC]
+                  subprocess.run(tar_cmd, check=True)
+                  if cleanup_tar and os.path.isfile(chosen_tar):
+                      os.remove(chosen_tar)
+          '''
+          new5 = '''        if not resume_existing:
+                      if progress_cb:
+                          progress_cb(65, f"Extracting {os.path.basename(chosen_tar)}...")
+                      os.makedirs(ROOT_SRC, exist_ok=True)
+                      tar_cmd = ["tar", "--numeric-owner"]
+                      if chosen_tar.endswith(".zst") or chosen_tar.endswith(".tzst"):
+                          tar_cmd.append("--zstd")
+                      elif chosen_tar.endswith(".xz"):
+                          tar_cmd.append("-J")
+                      elif chosen_tar.endswith(".gz") or chosen_tar.endswith(".tgz"):
+                          tar_cmd.append("-z")
+                      tar_cmd += ["-xf", chosen_tar, "-C", ROOT_SRC]
+                      subprocess.run(tar_cmd, check=True)
+                      if cleanup_tar and os.path.isfile(chosen_tar):
+                          os.remove(chosen_tar)
+          '''
+          assert old5 in s, "extract"
+          s = s.replace(old5, new5, 1)
+          old6 = '''        self._install_guest_helpers(ROOT_SRC)
+                  self.username = self._detect_existing_user()
+                  if progress_cb:
+                      progress_cb(100, "Debian 13 container ready")
+          '''
+          new6 = '''        self._install_guest_helpers(ROOT_SRC)
+                  self.username = self._detect_existing_user()
+                  try:
+                      with open(os.path.join(ROOT_SRC, "etc/cros-bootstrap.complete"), "w") as f:
+                          f.write("ok\\n")
+                  except OSError:
+                      pass
+                  if progress_cb:
+                      progress_cb(100, "Debian 13 container ready")
+          '''
+          assert old6 in s, "markerwrite"
+          s = s.replace(old6, new6, 1)
+          p.write_text(s)
+          q = base / "cros_containerd.py"; t = q.read_text()
+          old = '''                except Exception as exc:
+                              log(f"CreateLxdContainer bootstrap FAILED: {exc}")
+
+                              def _emit_fail():
+                                  sig = (
+                                      pb.f_bytes(1, vm_name)
+                                      + pb.f_bytes(2, cname)
+                                      + pb.f_bytes(3, owner)
+                                      + pb.f_varint(4, 3)  # FAILED
+                                      + pb.f_bytes(5, str(exc)[:300])
+                                  )
+                                  self.LxdContainerCreated(dbus.ByteArray(sig))
+                                  return False
+
+                              GLib.idle_add(_emit_fail)
+          '''
+          new = '''                except Exception as exc:
+                              err_msg = str(exc)[:300]
+                              log(f"CreateLxdContainer bootstrap FAILED: {err_msg}")
+
+                              def _emit_fail(err_msg=err_msg):
+                                  sig = (
+                                      pb.f_bytes(1, vm_name)
+                                      + pb.f_bytes(2, cname)
+                                      + pb.f_bytes(3, owner)
+                                      + pb.f_varint(4, 3)  # FAILED
+                                      + pb.f_bytes(5, err_msg)
+                                  )
+                                  self.LxdContainerCreated(dbus.ByteArray(sig))
+                                  return False
+
+                              GLib.idle_add(_emit_fail)
+          '''
+          assert old in t, "exc"
+          t = t.replace(old, new, 1)
+          q.write_text(t)
+          print("patched cros-container python")
+          PYCC
+
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
           set -euxo pipefail
