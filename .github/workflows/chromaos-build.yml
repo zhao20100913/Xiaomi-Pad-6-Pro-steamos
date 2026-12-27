@@ -196,7 +196,7 @@ jobs:
               raise SystemExit("boot-time wait patterns not found")
           PY7
 
-      - name: 给 ChromaOS cros-container 打补丁（resolv.conf、断点续装、anchor argv0、用户名、python3、stderr）
+      - name: 给 ChromaOS cros-container 打补丁（resolv.conf、断点续装、anchor argv0、用户名、python3、apt 国内源、stderr）
         run: |
           set -euxo pipefail
           python3 - "$CHROMA/ChromaOS/common/cros-container/dev_image/lib/cros-container" <<'PYCC'
@@ -293,6 +293,12 @@ jobs:
           newapt = '                "sudo locales dbus ca-certificates curl python3 "\n'
           assert oldapt in s, "apt python3"
           s = s.replace(oldapt, newapt, 1)
+
+          oldup = '                "apt-get update && apt-get install -y --no-install-recommends "\n'
+          newup = ('                "sed -i \'s|deb.debian.org|mirrors.ustc.edu.cn|g; s|security.debian.org|mirrors.ustc.edu.cn|g\' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null || true && "\n'
+                   '                "apt-get update && apt-get install -y --no-install-recommends "\n')
+          assert oldup in s, "apt update anchor"
+          s = s.replace(oldup, newup, 1)
 
           # 4) anchor must exec python3 with argv[0] intact (exec -a cros_anchor breaks Debian python3 prefix lookup)
           olda = r"""            "exec -a cros_anchor /usr/bin/python3 -c '\n"
