@@ -196,7 +196,7 @@ jobs:
               raise SystemExit("boot-time wait patterns not found")
           PY7
 
-      - name: 给 ChromaOS cros-container 打补丁（resolv.conf、断点续装、anchor argv0、用户名、python3、apt 国内源、stderr）
+      - name: 给 ChromaOS cros-container 打补丁（resolv.conf、断点续装、anchor argv0、用户名、python3、apt 国内源、ensure_user 挂载、stderr）
         run: |
           set -euxo pipefail
           python3 - "$CHROMA/ChromaOS/common/cros-container/dev_image/lib/cros-container" <<'PYCC'
@@ -334,6 +334,17 @@ jobs:
           )
           assert oldc in s, "chroot anchor"
           s = s.replace(oldc, newc, 1)
+
+          oldeu = '        if cmd:\n            subprocess.run(["chroot", ROOT_MNT, "/bin/bash", "-c", cmd], check=False)\n'
+          neweu = ('        if cmd:\n'
+                   '            if not self._is_mountpoint(ROOT_MNT):\n'
+                   '                try:\n'
+                   '                    self.ensure_mounts()\n'
+                   '                except Exception:\n'
+                   '                    pass\n'
+                   '            subprocess.run(["chroot", ROOT_MNT, "/bin/bash", "-c", cmd], check=False)\n')
+          assert oldeu in s, "ensure_user chroot"
+          s = s.replace(oldeu, neweu, 1)
           p.write_text(s)
           q = base / "cros_containerd.py"; t = q.read_text()
           old = '''                except Exception as exc:
