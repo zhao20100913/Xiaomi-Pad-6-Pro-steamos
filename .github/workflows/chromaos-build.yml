@@ -196,7 +196,7 @@ jobs:
               raise SystemExit("boot-time wait patterns not found")
           PY7
 
-      - name: 给 ChromaOS cros-container 打补丁（resolv.conf、断点续装、anchor argv0、用户名、python3、apt 国内源、ensure_user 挂载、stderr）
+      - name: 给 ChromaOS cros-container 打补丁（resolv.conf、断点续装、anchor argv0、用户名、python3、apt 国内源、ensure_user 挂载、去 locales 提速、stderr）
         run: |
           set -euxo pipefail
           python3 - "$CHROMA/ChromaOS/common/cros-container/dev_image/lib/cros-container" <<'PYCC'
@@ -345,6 +345,12 @@ jobs:
                    '            subprocess.run(["chroot", ROOT_MNT, "/bin/bash", "-c", cmd], check=False)\n')
           assert oldeu in s, "ensure_user chroot"
           s = s.replace(oldeu, neweu, 1)
+
+          # Speed up bootstrap: no locales package / locale-gen; LANG=C.UTF-8
+          s = s.replace('"sudo locales dbus ca-certificates curl python3 "', '"sudo dbus ca-certificates curl python3 "', 1)
+          s = s.replace("                \"sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen || true && \"\n"
+                        "                \"locale-gen en_US.UTF-8 || true && \"\n", "", 1)
+          s = s.replace('"LANG": "en_US.UTF-8"', '"LANG": "C.UTF-8"', 1)
           p.write_text(s)
           q = base / "cros_containerd.py"; t = q.read_text()
           old = '''                except Exception as exc:
