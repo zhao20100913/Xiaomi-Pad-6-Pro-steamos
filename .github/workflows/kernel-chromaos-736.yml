@@ -125,6 +125,34 @@ jobs:
           print("nt36xxx: ABS_X/ABS_Y added for ChromeOS touchscreen classification")
           PY
 
+      - name: 补 Android ashmem 兼容驱动 + xt_quota2（对齐 ChromaOS 的 ARC 方案）
+        run: |
+          set -euxo pipefail
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/Project-ChromaOS/linux-chromaos/main/drivers/misc/ashmem_compat.c -o linux/drivers/misc/ashmem_compat.c
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/Project-ChromaOS/linux-chromaos/main/net/netfilter/xt_quota2.c -o linux/net/netfilter/xt_quota2.c
+          python3 - <<'PY'
+          from pathlib import Path
+          k = Path('linux/drivers/misc/Kconfig'); s = k.read_text()
+          if 'config ASHMEM_COMPAT' not in s:
+              anchor = 'source "drivers/misc/issei/Kconfig"\n'
+              assert anchor in s, 'issei anchor'
+              block = anchor + '\nconfig ASHMEM_COMPAT\n\tbool "Android ashmem compatibility driver"\n\tdepends on SHMEM && TMPFS\n\tdefault n\n\thelp\n\t  Enable /dev/ashmem anonymous shared memory compatibility driver\n\t  backed by shmem for Android / ARC++ containers on modern kernels.\n'
+              k.write_text(s.replace(anchor, block, 1))
+          m = Path('linux/drivers/misc/Makefile'); s = m.read_text()
+          if 'ashmem_compat.o' not in s:
+              m.write_text(s.rstrip('\n') + '\nobj-$(CONFIG_ASHMEM_COMPAT)\t+= ashmem_compat.o\n')
+          k = Path('linux/net/netfilter/Kconfig'); s = k.read_text()
+          if 'config NETFILTER_XT_MATCH_QUOTA2' not in s:
+              anchor = 'config NETFILTER_XT_MATCH_RATEEST\n'
+              assert anchor in s, 'rateest anchor'
+              block = 'config NETFILTER_XT_MATCH_QUOTA2\n\ttristate "\'quota2\' match support"\n\tdepends on NETFILTER_ADVANCED\n\thelp\n\t  This option adds a \'quota2\' match (revision 3 ABI), supporting named\n\t  countdown/growing byte counters under /proc/net/xt_quota for Android\n\t  netd and container networking.\n\n' + anchor
+              k.write_text(s.replace(anchor, block, 1))
+          m = Path('linux/net/netfilter/Makefile'); s = m.read_text()
+          if 'xt_quota2.o' not in s:
+              anchor = 'obj-$(CONFIG_NETFILTER_XT_MATCH_QUOTA) += xt_quota.o\n'
+              assert anchor in s, 'quota makefile anchor'
+              m.write_text(s.replace(anchor, anchor + 'obj-$(CONFIG_NETFILTER_XT_MATCH_QUOTA2) += xt_quota2.o\n', 1))
+          PY
       - name: 准备 ChromaOS 打包脚本
         run: |
           set -euxo pipefail
@@ -282,6 +310,8 @@ jobs:
           # "Failed to create parent cgroup /sys/fs/cgroup/cpuset" -> ARC 起不来
           CONFIG_MEMCG_V1=y
           CONFIG_CPUSETS_V1=y
+          # Android ashmem 兼容驱动 + xt_quota2（FydeOS ARC++/netd；ChromaOS 内核方案）
+          CONFIG_ASHMEM_COMPAT=y
           CFG
           # LOCALVERSION 会被 package-chroma.sh 以 make 变量传入，保持一致
           LOCALVERSION="-liuqin-fedora-v73" \
