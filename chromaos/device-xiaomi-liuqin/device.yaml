@@ -31,11 +31,12 @@ features:
   crostini_bridge: true
 android:
   dri_devices:
-  - - 226
-    - 0
-    - /dev/dri/card0
+  # 宿主 DRM: minor 0=simpledrm, 1=vkms, 2=msm；ChromaOS 期望容器里 card0=vkms、card1=hw
   - - 226
     - 1
+    - /dev/dri/card0
+  - - 226
+    - 2
     - /dev/dri/card1
 chrome:
   remove_flags:
