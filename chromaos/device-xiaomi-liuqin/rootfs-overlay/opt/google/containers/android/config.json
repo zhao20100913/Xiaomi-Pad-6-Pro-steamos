@@ -723,6 +723,7 @@
         "args": [
           "arc-setup",
           "--log_tag=arc-setup-prechroot",
+          "--create_tagged_ashmem",
           "--mode=pre-chroot"
         ],
         "timeout": 8
@@ -1037,6 +1038,15 @@
         "major": 10,
         "dynamicMinor": true,
         "fileMode": 420,
+        "uid": 0,
+        "gid": 0
+      },
+      {
+        "path": "/dev/ashmem",
+        "type": "c",
+        "major": 10,
+        "dynamicMinor": true,
+        "fileMode": 438,
         "uid": 0,
         "gid": 0
       }
