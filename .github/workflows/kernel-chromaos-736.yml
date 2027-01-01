@@ -37,7 +37,8 @@ jobs:
           set -euxo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-            bc bison flex libssl-dev libelf-dev python3 rsync cpio xz-utils zstd kmod device-tree-compiler
+            bc bison flex libssl-dev libelf-dev python3 rsync cpio xz-utils zstd kmod device-tree-compiler \
+            dwarves
           df -h /
 
       - name: 取源码
@@ -217,6 +218,10 @@ jobs:
           CONFIG_NETFILTER_XT_TARGET_REDIRECT=y
           CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y
           CONFIG_NETFILTER_XT_NAT=y
+          # FydeOS ARC 的 bpfloader/netd 需要内核 BTF（/sys/kernel/btf/vmlinux），否则 netd 起不来
+          CONFIG_DEBUG_INFO_BTF=y
+          # Android apexd / fs-verity
+          CONFIG_FS_VERITY=y
           # ARC netd (Android 13) 需要 tc / xfrm / netfilter 模块（ChromaOS 文档 binderfs.conf 预加载列表）
           CONFIG_XFRM_USER=y
           CONFIG_XFRM_INTERFACE=m
