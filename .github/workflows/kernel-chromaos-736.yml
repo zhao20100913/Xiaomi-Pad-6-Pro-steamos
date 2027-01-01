@@ -144,6 +144,8 @@ jobs:
             cat "kit-src/build/kernel/configs/$f" >> "$RUNNER_TEMP/kbuild/.config"
           done
           linux/scripts/config --file "$RUNNER_TEMP/kbuild/.config" -d LOCALVERSION_AUTO
+          # BTF (CONFIG_DEBUG_INFO_BTF) depends on !DEBUG_INFO_REDUCED; kit config has it =y
+          linux/scripts/config --file "$RUNNER_TEMP/kbuild/.config" -d DEBUG_INFO_REDUCED
           # ChromaOS 需要：stateful 挂载要 ext4 quota（CONFIG_QFMT_V2），tracefs 用于 /sys/kernel/tracing
           cat >> "$RUNNER_TEMP/kbuild/.config" <<'CFG'
           CONFIG_QUOTA=y
