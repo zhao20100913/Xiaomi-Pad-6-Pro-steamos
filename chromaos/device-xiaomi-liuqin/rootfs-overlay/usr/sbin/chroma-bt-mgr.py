@@ -1,7 +1,9 @@
 #!/usr/bin/python3.11
-# liuqin fix12: minimal Linux Bluetooth mgmt helper via ctypes (no external deps).
-# Queries ReadIndexList / ReadUnconfIndexList and, in "fix" mode, assigns a stable
-# BD_ADDR to unconfigured hci0 (QCA wcn6855 NVM often has 00:00:00:00:00:00) and powers it.
+# liuqin fix14: minimal Linux Bluetooth mgmt helper via ctypes (no external deps).
+# Queries ReadIndexList / ReadUnconfIndexList and, in "fix" mode, ONLY assigns a
+# stable BD_ADDR to unconfigured hci0 (QCA wcn6855 NVM has 00:00:00:00:5A:AD).
+# NEVER powers on: btadapterd binds HCI_CHANNEL_USER(1), which kernel rejects
+# with -EBUSY when the controller is already HCI_UP (hci_sock.c hci_sock_bind).
 import ctypes
 import os
 import select
@@ -180,23 +182,26 @@ def main():
         if mode == "fix":
             addr = read_sysfs_addr()
             target_idx = unconf[0] if unconf else (conf[0] if conf else 0)
-            # fix13: btadapterd binds HCI_CHANNEL_USER(1), which kernel rejects with
-            # -EBUSY if controller is already HCI_UP and not HCI_AUTO_OFF. So NEVER
-            # power on here; instead ensure powered OFF, then assign BD_ADDR if needed.
-            stp, _, _ = do_cmd(fd, MGMT_OP_SET_POWERED, target_idx, b"\x00")
-            log(f"ensure SET_POWERED(0) idx={target_idx} status={stp}")
-            time.sleep(0.4)
-            need_addr = bool(unconf) or (conf is None or len(conf) == 0) or addr == "00:00:00:00:00:00"
-            if need_addr and (conf is None or len(conf) == 0):
+            # fix14: NEVER call SET_POWERED (0 or 1).
+            # - On an unconfigured index, SET_POWERED(0) makes the mgmt control
+            #   socket send() return 0 (mgmt send() failed, errno 0).
+            # - On a configured index, SET_POWERED(1) sets HCI_UP so btadapterd's
+            #   HCI_CHANNEL_USER bind fails with -EBUSY ("HCI Channel Control: 16").
+            need_addr = (bool(unconf) or conf is None or len(conf) == 0
+                         or addr == "00:00:00:00:00:00" or addr.startswith("00:00:00:00:"))
+            if need_addr:
                 bd = derive_bdaddr()
                 wire_bd = bytes.fromhex(bd.replace(":", ""))[::-1]
                 log(f"trying SET_PUBLIC_ADDRESS idx={target_idx} bd={bd} wire={wire_bd.hex()}")
                 st, data, raw = do_cmd(fd, MGMT_OP_SET_PUBLIC_ADDRESS, target_idx, wire_bd)
-                log(f"SET_PUBLIC_ADDRESS status={st}")
-                if st != 0:
-                    log(f"fallback hciconfig bdaddr only (NO up): {bd}")
-                    os.system(f"/usr/bin/timeout -k 1 4 /usr/bin/hciconfig hci0 bdaddr {bd} 2>&1")
-                time.sleep(0.4)
+                log(f"SET_PUBLIC_ADDRESS status={st} raw={raw}")
+                # Kernel emits IndexAdded asynchronously after addr is accepted.
+                for k in range(10):
+                    time.sleep(0.5)
+                    c2, u2 = read_lists(fd)
+                    if c2 and target_idx in c2:
+                        log(f"index {target_idx} configured after {(k + 1) * 0.5:.1f}s")
+                        break
             log("left unpowered on purpose; btmanagerd/btadapterd will open USER channel to power on")
         final_conf, final_unconf = read_lists(fd)
         log(f"final lists conf={final_conf} unconf={final_unconf} sysfs_addr={read_sysfs_addr()}")

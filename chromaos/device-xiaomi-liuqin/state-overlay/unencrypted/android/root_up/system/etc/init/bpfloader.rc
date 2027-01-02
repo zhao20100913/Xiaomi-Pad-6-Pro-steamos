@@ -108,13 +108,17 @@ service bpfloader /system/bin/bpfloader
 # reboot_on_failure: during bring-up a BPF failure should leave the system
 # inspectable instead of hard-looping CrOS. The /proc/sys/{kernel,net} sysctl
 # writes the bertha path does are host-owned and are set on the host side.
-# liuqin fix13: loading BPF inside the container userns fails with EPERM at
+# liuqin fix14: loading BPF inside the container userns fails with EPERM at
 # bpf_create_map (CAP_BPF is checked against init_user_ns). A host-root upstart
 # job (chroma-arc-bpf.conf) enters ONLY the container's mount+net namespaces
 # (keeping init_user_ns root caps) and runs /system/bin/bpfloader there.
-# Here we skip the in-container run so init does not block 20s on a failing one.
+# Do NOT fake bpf.progs_loaded=1 here: netd (libnetd_updatable/BpfHandler)
+# waits for that property ("Waited %ds for bpf.progs_loaded, still waiting...")
+# and only fails if it is 1 while /sys/fs/bpf/netd_shared is still empty.
+# Keeping it 0 makes netd wait patiently until the host bpfloader pins programs
+# and sets bpf.progs_loaded=1 itself.
 on load_bpf_programs && property:ro.boot.hardware=cheets
-    setprop bpf.progs_loaded 1
+    setprop bpf.progs_loaded 0
 
 service bpfloader_cheets /system/bin/bpfloader
     disabled
