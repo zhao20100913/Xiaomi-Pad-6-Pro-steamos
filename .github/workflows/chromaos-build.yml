@@ -32,7 +32,7 @@ on:
       release_tag:
         description: "非空则发布 Release"
         required: false
-        default: "v0.7.80-chromaos-liuqin-fix11"
+        default: "v0.7.81-chromaos-liuqin-fix12"
       partlabel:
         description: "ABL 路线：镜像所在分区的 GPT PARTNAME（安装器建的是 lqr_<12位hex>）"
         required: false
@@ -1028,12 +1028,31 @@ jobs:
               assert "ioprio rt 4" not in au_rc, "ioprio rt 4 still in vendor audio rc"
               gfx_rc = open(os.path.join(mnt_s, "unencrypted/android/root_up/system/etc/init/chroma-graphics.rc")).read()
               assert "debug.renderengine.backend gles" in gfx_rc
-              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-fix11-diag.conf"))
-              fix11d = open(os.path.join(mnt_r, "etc/init/chroma-fix11-diag.conf")).read()
-              assert "-U" in fix11d and "timeout -k 2" in fix11d
-              assert not os.path.exists(os.path.join(mnt_r, "etc/init/chroma-fix10-diag.conf")), "old fix10 diag still present"
-              assert not os.path.exists(os.path.join(mnt_r, "etc/init/chroma-fix9-diag.conf"))
-              print("ALL OFFLINE IMAGE ASSERTIONS PASSED (fix11)")
+
+              # fix12 gralloc msm backend patch + break ARC 5s restart chains
+              gralloc = os.path.join(mnt_s, "unencrypted/android/vendor_up/lib64/libcros_gralloc.so")
+              assert os.path.isfile(gralloc), "missing patched libcros_gralloc.so"
+              assert os.stat(gralloc).st_size == 145248, "libcros_gralloc.so size changed"
+              assert open(gralloc, "rb").read()[0x880f:0x880f+9] == b"msm\x00\x00\x00\x00\x00\x00", "gralloc backend name not patched to msm"
+              alloc_rc = open(os.path.join(mnt_s, "unencrypted/android/vendor_up/etc/init/android.hardware.graphics.allocator@4.0-service.minigbm.rc")).read()
+              assert "    onrestart restart surfaceflinger" not in alloc_rc
+              assert "interface android.hardware.graphics.allocator@4.0" in alloc_rc
+              s2 = open(os.path.join(mnt_s, "unencrypted/android/root_up/system/etc/init/fydroid-stage2-services.rc")).read()
+              assert "    onrestart restart zygote" not in s2 and "socket dnsproxyd" in s2
+              sf_rc = open(os.path.join(mnt_s, "unencrypted/android/root_up/system/etc/init/fydroid_surfaceflinger.rc")).read()
+              assert "    onrestart restart zygote" not in sf_rc
+              bt_mgr = os.path.join(mnt_r, "usr/sbin/chroma-bt-mgr.py")
+              assert os.path.isfile(bt_mgr) and (os.stat(bt_mgr).st_mode & 0o111), "missing/unexecutable chroma-bt-mgr.py"
+              assert os.path.isfile(os.path.join(mnt_r, "usr/bin/python3.11"))
+              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-fix12-diag.conf"))
+              fix12d = open(os.path.join(mnt_r, "etc/init/chroma-fix12-diag.conf")).read()
+              assert "-U" in fix12d and "timeout -k 2" in fix12d and '[ -e "/proc/$AP/ns/user" ]' in fix12d
+              bt_ad = open(os.path.join(mnt_r, "etc/init/chroma-bt-adapter.conf")).read()
+              assert "chroma-bt-mgr.py fix" in bt_ad and "python3.11.squash" in bt_ad
+              assert "python3.11.squash" in fix12d
+              for old_diag in ("chroma-fix9-diag.conf", "chroma-fix10-diag.conf", "chroma-fix11-diag.conf"):
+                  assert not os.path.exists(os.path.join(mnt_r, "etc/init", old_diag)), f"old {old_diag} still present"
+              print("ALL OFFLINE IMAGE ASSERTIONS PASSED (fix12)")
           finally:
               for m in reversed(mounts):
                   subprocess.run(["sudo", "umount", m], check=False)
@@ -1202,7 +1221,7 @@ jobs:
           ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
           ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
-          notes="v0.7.80 fix11: 开启 FydeOS 开发者模式（--enable-features=system-developer-mode,ArcAdbSideloading 及 /usr/sbin/crossystem_mode-switch.sh）；切断 crash_reporter core_pattern 管道与 print-fatal-signals 自维持崩溃风暴并清理历史 crash_dump64 堆积；蓝牙显式 Floss 并主动拉起 btadapterd（org.chromium.bluetooth）；ARC SurfaceFlinger 默认 gles RenderEngine、音频去掉 userns ioprio rt EPERM；重写带 -U 与 timeout -k 的安全诊断并回传 arc.log/bluetooth.log/upstart.log。"
+          notes="v0.7.81 fix12: 给 libcros_gralloc.so 补上 msm backend 修复 allocator exit 234(-EINVAL)；切断 netd/allocator/SurfaceFlinger 三条 onrestart 连坐链，终止 ARC 每 5 秒全局重启；新增 MGMT 直连工具 chroma-bt-mgr.py 处理 hci0 unconfigured/无效 BD_ADDR 并稳定 Floss btadapterd；修复诊断中 /proc/$AP/ns/user 的 -d 判断错误，完整回传容器 logcat/getprop/SurfaceFlinger 与蓝牙 MGMT 状态。保留 fix11 的开发者模式、崩溃风暴治理、充电与图形成果。"
           # 先建 release（已存在就跳过），再逐个上传并重试：1.5 GB 的镜像偶尔会被
           # GitHub 网关 504 打断，一次失败不该让整步红（48583328624）。
           gh release view "${{ inputs.release_tag }}" >/dev/null 2>&1 \
