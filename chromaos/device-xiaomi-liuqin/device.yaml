@@ -11,7 +11,7 @@ boot:
   dtb: kernel/sm8475-xiaomi-liuqin.dtb
   esp_subdir: chroma-liuqin
   image_relpath: /chroma-liuqin/fydeos.img
-  partlabel: win_data
+  partlabel: linux_home
   rootpart: 3
   timeout: 3
   cmdline:
@@ -31,13 +31,15 @@ features:
   crostini_bridge: true
 android:
   dri_devices:
-  # 宿主 DRM: minor 0=simpledrm, 1=vkms, 2=msm；ChromaOS 期望容器里 card0=vkms、card1=hw
-  - - 226
-    - 1
-    - /dev/dri/card0
+  # 宿主 DRM: minor 1=vkms(软显示), 2=msm(Adreno 真 GPU)；容器内 card0 直接映射到 msm(226:2)，
+  # renderD128 映射到 msm 渲染节点(226:128)。patchers.py 会替换掉原有 card*/renderD* 项，
+  # 去掉不存在的 renderD129/130 并放开 cgroup major 226 全部次设备号。
   - - 226
     - 2
-    - /dev/dri/card1
+    - /dev/dri/card0
+  - - 226
+    - 128
+    - /dev/dri/renderD128
 chrome:
   remove_flags:
   - --disable-features=FallbackToSWIfGLES3NotSupported

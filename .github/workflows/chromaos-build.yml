@@ -16,7 +16,7 @@ on:
       kernel_pkg_release:
         description: "非空则从该 Release 取 ChromaOS 打包好的内核（Image/dtb/modules.tar.zst）"
         required: false
-        default: ""
+        default: "v0.4.8-chromaos-kernel-736-arc"
       kernel_release:
         description: "非空则从该 Release 取 kernel-out.tar.zst（artifact 只有 7 天）"
         required: false
@@ -32,11 +32,11 @@ on:
       release_tag:
         description: "非空则发布 Release"
         required: false
-        default: ""
+        default: "v0.7.78-chromaos-liuqin-fix9"
       partlabel:
         description: "ABL 路线：镜像所在分区的 GPT PARTNAME（安装器建的是 lqr_<12位hex>）"
         required: false
-        default: "chroma"
+        default: "linux_home"
       imgpath:
         description: "ABL 路线：镜像在分区里的路径"
         required: false
@@ -63,7 +63,7 @@ jobs:
           set -euxo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq gdisk e2fsprogs mtools dosfstools zstd xz-utils qemu-utils device-tree-compiler \
-            python3 python3-yaml python3-zstandard unzip rsync curl cpio file
+            python3 python3-yaml python3-zstandard unzip rsync curl cpio file gcc
           sudo mkdir -p "$WORK" "$KERNEL_DIR" "$CHROMA"
           sudo chown -R "$(id -u):$(id -g)" "$WORK"
           df -h /
@@ -404,6 +404,230 @@ jobs:
           q.write_text(t)
           print("patched cros-container python")
           PYCC
+
+      - name: fix9 编译静态 vsh 并应用容器/proto/DRM/熄屏补丁
+        run: |
+          set -euxo pipefail
+          gcc -O2 -static -Wall -Wextra -Werror -o /tmp/vsh-fix9 "$GITHUB_WORKSPACE/chromaos/cros-fix/vsh.c"
+          file /tmp/vsh-fix9 | grep -q 'ARM aarch64'
+          file /tmp/vsh-fix9 | grep -q 'statically linked'
+          install -m 4755 /tmp/vsh-fix9 "$CHROMA/ChromaOS/common/cros-container/usr/bin/vsh"
+          stat -c '%a %s %n' "$CHROMA/ChromaOS/common/cros-container/usr/bin/vsh"
+          python3 - "$CHROMA/ChromaOS" <<'PYFIX'
+          import pathlib
+          import sys
+
+          chroma = pathlib.Path(sys.argv[1])
+
+          # ---- 1. patchers.py: clean ARC DRM nodes + cgroup allow + session_manager legacy flag ----
+          pp = chroma / "common/patchers.py"
+          ps = pp.read_text(encoding="utf-8")
+
+          d_start = ps.index("    for major, minor, path in dri_devices:")
+          d_end_anchor = '    linux_cfg["devices"] = devs\n'
+          d_end = ps.index(d_end_anchor, d_start) + len(d_end_anchor)
+          d_new = '''    # liuqin fix9: drop FydeOS's stale card*/renderD129/130 nodes entirely and
+              # create only the hardware nodes from device.yaml (card0 -> host msm 226:2).
+              devs = [d for d in devs if not str(d.get("path", "")).startswith("/dev/dri/")]
+              for major, minor, path in dri_devices:
+                  devs.append(
+                      {
+                          "path": path,
+                          "type": "c",
+                          "major": major,
+                          "minor": minor,
+                          "fileMode": 438,
+                          "uid": 0,
+                          "gid": 0,
+                      }
+                  )
+
+              linux_cfg["devices"] = devs
+              resources = linux_cfg.setdefault("resources", {})
+              cdevs = resources.setdefault("devices", [])
+              if not any(str(r.get("major")) == "226" and r.get("minor") is None and r.get("allow") for r in cdevs):
+                  cdevs.append({"allow": True, "access": "rwm", "type": "c", "major": 226})
+          '''
+          ps = ps[:d_start] + d_new + ps[d_end:]
+
+          anchor_ui = '        notes.append("cleaned /etc/init/ui.override")\n\n    return notes'
+          assert ps.count(anchor_ui) == 1, "ui.override return anchor"
+          sm_code = '''        notes.append("cleaned /etc/init/ui.override")
+
+              # liuqin fix9: session_manager adds --aura-legacy-power-button from cros_config
+              # legacy_power_button, and Chromium prefers LEGACY over --force-tablet-power-button.
+              # Replace its 26-char literal with an inert 26-char switch of identical length.
+              sm = rootfs / "sbin/session_manager"
+              if sm.is_file():
+                  data = sm.read_bytes()
+                  old = b"--aura-legacy-power-button\\x00"
+                  new = b"--chroma-powerbtn-noleg001\\x00"
+                  assert len(old) == len(new) == 27
+                  if old in data:
+                      assert data.count(old) == 1
+                      sm.write_bytes(data.replace(old, new, 1))
+                      notes.append("disabled --aura-legacy-power-button in session_manager")
+
+              return notes'''
+          ps = ps.replace(anchor_ui, sm_code, 1)
+          pp.write_text(ps, encoding="utf-8")
+
+          # ---- 2. container_mgr.py: non-destructive, canonical uid-1000 ensure_user ----
+          mp = chroma / "common/cros-container/dev_image/lib/cros-container/container_mgr.py"
+          ms = mp.read_text(encoding="utf-8")
+          u_start = ms.index("    def ensure_user(self, username):\n")
+          u_end = ms.index("    def _user_env(self, username):\n", u_start)
+          eu_new = '''    def ensure_user(self, username):
+                  # liuqin fix9: never rename uid 1000 or pkill -u 1000 when Chrome sends a
+                  # different requested name (that killed running terminal shells and caused
+                  # "useradd: UID 1000 is not unique"). Keep the existing uid-1000 user.
+                  if not self._is_mountpoint(ROOT_MNT):
+                      try:
+                          self.ensure_mounts()
+                      except Exception:
+                          pass
+                  passwd_path = os.path.join(ROOT_MNT, "etc/passwd")
+                  if not os.path.exists(passwd_path):
+                      passwd_path = os.path.join(ROOT_SRC, "etc/passwd")
+                  existing = None
+                  if os.path.exists(passwd_path):
+                      with open(passwd_path, "r", encoding="utf-8", errors="replace") as f:
+                          for line in f:
+                              parts = line.strip().split(":")
+                              if len(parts) >= 4 and parts[2] == "1000":
+                                  existing = parts[0]
+                                  break
+                  canon = existing or username or DEFAULT_USER
+                  if (not canon or not ("a" <= canon[0] <= "z")
+                          or not all(("a" <= c <= "z") or ("0" <= c <= "9") or c in "_-" for c in canon)):
+                      canon = existing or DEFAULT_USER
+                  if existing is None:
+                      cmd = (
+                          "groupadd -f -g 601 wayland || true; groupadd -f -g 600 cras || true; "
+                          f"groupadd -f -g 1000 {canon} || true; "
+                          f"id -u {canon} >/dev/null 2>&1 || useradd -m -u 1000 -g {canon} -G sudo,wayland,cras,video,audio -s /bin/bash {canon} || true; "
+                      )
+                  else:
+                      cmd = ""
+                  cmd += (
+                      f"usermod -aG sudo,wayland,cras,video,audio {canon} 2>/dev/null || true; "
+                      f"mkdir -p /home/{canon} && chown 1000:1000 /home/{canon} 2>/dev/null || true; "
+                      f"echo '{canon} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/cros-user && "
+                      "chmod 0440 /etc/sudoers.d/cros-user"
+                  )
+                  if self._is_mountpoint(ROOT_MNT) or os.path.exists(os.path.join(ROOT_MNT, "bin/bash")):
+                      subprocess.run(["chroot", ROOT_MNT, "/bin/bash", "-c", cmd], check=False)
+                  self.username = canon
+                  return canon
+
+          '''
+          ms = ms[:u_start] + eu_new + ms[u_end:]
+          mp.write_text(ms, encoding="utf-8")
+
+          # ---- 3. cros_containerd.py: proto field numbers, introspect=False, user/Dlc/Gvsh fixes ----
+          cp = chroma / "common/cros-container/dev_image/lib/cros-container/cros_containerd.py"
+          cs = cp.read_text(encoding="utf-8")
+
+          vm_start = cs.index("def encode_vm_info(")
+          vm_end = cs.index("def dir_disk_usage(", vm_start)
+          cs = cs[:vm_start] + '''def encode_vm_info(pid, handle=1):
+              ip_int = struct.unpack("!I", socket.inet_aton("100.115.92.2"))[0]
+              return (
+                  pb.f_fixed32(1, ip_int)
+                  + pb.f_varint(2, int(pid or 0))
+                  + pb.f_varint(3, 1)
+                  + pb.f_varint(4, handle)
+                  + pb.f_bytes(5, "cros-container-token")
+                  + pb.f_varint(6, 1)
+                  + pb.f_varint(8, 1)
+              )
+
+
+          ''' + cs[vm_end:]
+
+          old_gobj = '        obj = self.bus.get_object("org.chromium.DlcRealSvc", "/org/chromium/DlcService")\n'
+          assert cs.count(old_gobj) == 1, "dlc get_object"
+          cs = cs.replace(old_gobj, '        obj = self.bus.get_object("org.chromium.DlcRealSvc", "/org/chromium/DlcService", introspect=False)\n', 1)
+
+          for m in ("Install(req_bytes)", "Uninstall(dlc_id)", "Purge(dlc_id)"):
+              old = f"        self._real_iface().{m}\n"
+              assert cs.count(old) == 1, f"dlc {m}"
+              cs = cs.replace(old, f"        try:\n            self._real_iface().{m}\n        except Exception as e:\n            log(f'DlcService forward {m} failed: {{e}}')\n", 1)
+
+          old_st = "        return self._real_iface().GetDlcState(dlc_id)\n"
+          assert cs.count(old_st) == 1, "GetDlcState forward"
+          cs = cs.replace(old_st, "        try:\n            return self._real_iface().GetDlcState(dlc_id)\n        except Exception as e:\n            log(f'DlcService.GetDlcState forward failed: {e}')\n            return dbus.ByteArray(encode_dlc_state(dlc_id, False))\n", 1)
+
+          old_ge = "        raw = bytes(self._real_iface().GetExistingDlcs())\n"
+          assert cs.count(old_ge) == 1, "GetExistingDlcs"
+          cs = cs.replace(old_ge, "        try:\n            raw = bytes(self._real_iface().GetExistingDlcs())\n        except Exception as e:\n            log(f'DlcService.GetExistingDlcs forward failed: {e}')\n            raw = b''\n", 1)
+
+          old_gi = "        raw = bytes(self._real_iface().GetInstalled2(req_bytes))\n"
+          assert cs.count(old_gi) == 1, "GetInstalled2"
+          cs = cs.replace(old_gi, "        try:\n            raw = bytes(self._real_iface().GetInstalled2(req_bytes))\n        except Exception as e:\n            log(f'DlcService.GetInstalled2 forward failed: {e}')\n            raw = b''\n", 1)
+
+          # VM_STATUS_RUNNING = 1 (2 is VM_STATUS_STARTING)
+          s_list = "                + pb.f_varint(4, 2)\n            )\n            out += pb.f_bytes(3, ext)"
+          assert cs.count(s_list) == 1, "ListVms status"
+          cs = cs.replace(s_list, s_list.replace("4, 2", "4, 1"), 1)
+          s_sig = "sig = pb.f_bytes(1, name) + pb.f_bytes(2, owner) + pb.f_bytes(3, vminfo) + pb.f_varint(4, 2)"
+          assert cs.count(s_sig) == 1, "VmStartedSignal status"
+          cs = cs.replace(s_sig, s_sig.replace("4, 2", "4, 1"), 1)
+          s_ret = "return dbus.ByteArray(pb.f_bool_always(1, True) + pb.f_bytes(3, vminfo) + pb.f_varint(4, 2))"
+          assert cs.count(s_ret) == 1, "StartVmResponse status"
+          cs = cs.replace(s_ret, s_ret.replace("4, 2", "4, 1"), 1)
+
+          # SetUpLxdContainerUser
+          sl_start = cs.index("    def SetUpLxdContainerUser(self, req):\n")
+          sl_end = cs.index("    @dbus.service.method", sl_start + 10)
+          cs = cs[:sl_start] + '''    def SetUpLxdContainerUser(self, req):
+                  f = pb.decode_fields(bytes(req))
+                  u = pb.get_str(f, 4) or self.state.get("username", "chronos")
+                  log(f"VmCicerone.SetUpLxdContainerUser username={u}")
+                  if os.path.exists(os.path.join(ROOT_SRC, "bin/bash")):
+                      u = self.mgr.ensure_user(u)
+                  self.state["username"] = u
+                  save_state(self.state)
+                  return dbus.ByteArray(pb.f_varint(1, 1) + pb.f_bytes(3, u))
+
+          ''' + cs[sl_end:]
+
+          # SetUpVmUser
+          sv_start = cs.index("    def SetUpVmUser(self, req):\n")
+          sv_end = cs.index("    @dbus.service.method", sv_start + 10)
+          cs = cs[:sv_start] + '''    def SetUpVmUser(self, req):
+                  f = pb.decode_fields(bytes(req))
+                  username = pb.get_str(f, 3) or self.state.get("username", "chronos")
+                  log(f"VmConcierge.SetUpVmUser username={username}")
+                  if os.path.exists(os.path.join(ROOT_SRC, "bin/bash")):
+                      username = self.mgr.ensure_user(username)
+                  self.state["username"] = username
+                  save_state(self.state)
+                  return dbus.ByteArray(pb.f_bool_always(1, True) + pb.f_bytes(3, username))
+
+          ''' + cs[sv_end:]
+
+          # GetVshSession: never return hardcoded pid 3 (Chrome uses it as container cwd pid)
+          gv_start = cs.index("    def GetVshSession(self, req):\n")
+          gv_end = cs.index("    @dbus.service.method", gv_start + 10)
+          cs = cs[:gv_start] + '''    def GetVshSession(self, req):
+                  log("VmCicerone.GetVshSession")
+                  return dbus.ByteArray(pb.f_bool_always(1, False) + pb.f_bytes(2, "session lookup unsupported"))
+
+          ''' + cs[gv_end:]
+
+          # Sync canonical uid-1000 username into state at daemon startup
+          mgr_init = "    mgr = ContainerManager()\n"
+          assert cs.count(mgr_init) == 1, "mgr init"
+          cs = cs.replace(mgr_init, mgr_init + "    if mgr.username:\n        state[\"username\"] = mgr.username\n", 1)
+
+          cp.write_text(cs, encoding="utf-8")
+
+          import py_compile
+          for p in (pp, mp, cp):
+              py_compile.compile(str(p), doraise=True)
+          print("fix9 python patches applied and py_compile OK")
+          PYFIX
       - name: 给 ChromaOS init 加调试日志（写宿主分区 + dmesg + 换根后镜像）
         run: |
           set -euxo pipefail
@@ -679,6 +903,89 @@ jobs:
           sudo -E ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
             --out "$WORK/out" 2>&1 | tail -30
 
+      - name: fix9 离线验收（核对 STATE sidecar/新 Mesa 与 ROOT-A vsh/session_manager/DRI）
+        run: |
+          set -euxo pipefail
+          python3 - <<'PYVER'
+          import glob, json, os, subprocess, tempfile
+
+          imgs = glob.glob("/mnt/chroma/out/**/fydeos.img", recursive=True)
+          assert imgs, "fydeos.img not found under /mnt/chroma/out"
+          img = imgs[0]
+          print("Verifying image:", img, "size=", os.path.getsize(img))
+
+          loop = subprocess.check_output(
+              ["sudo", "losetup", "--find", "--show", "--partscan", img], text=True
+          ).strip()
+          lname = os.path.basename(loop)
+          mnt_base = tempfile.mkdtemp(prefix="fix9verify_")
+          mounts = []
+          try:
+              parts = {}
+              sysdir = f"/sys/class/block/{lname}"
+              for entry in os.listdir(sysdir):
+                  if not entry.startswith(lname):
+                      continue
+                  ue = open(f"{sysdir}/{entry}/uevent").read()
+                  for line in ue.splitlines():
+                      if line.startswith("PARTNAME="):
+                          parts[line.split("=", 1)[1]] = f"/dev/{entry}"
+              print("loop parts:", parts)
+              assert "STATE" in parts and "ROOT-A" in parts, f"missing partitions: {parts}"
+
+              mnt_s = os.path.join(mnt_base, "state")
+              mnt_r = os.path.join(mnt_base, "root")
+              os.makedirs(mnt_s); os.makedirs(mnt_r)
+              subprocess.run(["sudo", "mount", "-o", "ro", parts["STATE"], mnt_s], check=True)
+              mounts.append(mnt_s)
+              subprocess.run(["sudo", "mount", "-o", "ro", parts["ROOT-A"], mnt_r], check=True)
+              mounts.append(mnt_r)
+
+              # STATE checks
+              for fn in (".vendor_build.prop.md5", ".root_system_build.prop.md5"):
+                  p = os.path.join(mnt_s, "unencrypted/android", fn)
+                  assert os.path.isfile(p), f"missing {p}"
+                  print(fn, "->", open(p).read().strip())
+              st_root_md5 = os.path.join(mnt_s, ".vendor_build.prop.md5")
+              assert not os.path.exists(st_root_md5), "stray root-level .vendor_build.prop.md5 still in STATE"
+              gallium = os.path.join(mnt_s, "unencrypted/android/vendor_up/lib64/libgallium_dri.so")
+              gsz = os.path.getsize(gallium)
+              print("staged libgallium_dri.so size =", gsz)
+              assert gsz == 20565768, f"unexpected libgallium size {gsz}"
+
+              cdir = os.path.join(mnt_s, "dev_image/lib/cros-container")
+              cs_txt = open(os.path.join(cdir, "cros_containerd.py")).read()
+              assert "introspect=False" in cs_txt
+              assert "+ pb.f_varint(2, int(pid or 0))" in cs_txt
+              cm_txt = open(os.path.join(cdir, "container_mgr.py")).read()
+              assert "never rename uid 1000" in cm_txt
+
+              # ROOT-A checks
+              vsh = os.path.join(mnt_r, "usr/bin/vsh")
+              mode = os.stat(vsh).st_mode
+              print("vsh mode:", oct(mode & 0o7777))
+              assert (mode & 0o4755) == 0o4755, f"vsh not 4755: {oct(mode)}"
+              sm = open(os.path.join(mnt_r, "sbin/session_manager"), "rb").read()
+              assert b"--aura-legacy-power-button\x00" not in sm, "legacy power button string still present"
+              assert b"--chroma-powerbtn-noleg001\x00" in sm
+              conf = open(os.path.join(mnt_r, "etc/dbus-1/system.d/org.chromium.VmConcierge.conf")).read()
+              assert 'user="session_manager"' in conf
+              acfg = json.load(open(os.path.join(mnt_r, "opt/google/containers/android/config.json")))
+              dri = [d for d in acfg["linux"]["devices"] if d["path"].startswith("/dev/dri/")]
+              print("ARC config dri devices:", dri)
+              paths = {d["path"]: (d["major"], d["minor"]) for d in dri}
+              assert paths.get("/dev/dri/card0") == (226, 2), paths
+              assert paths.get("/dev/dri/renderD128") == (226, 128), paths
+              assert "/dev/dri/renderD129" not in paths and "/dev/dri/renderD130" not in paths
+              assert os.path.isfile(os.path.join(mnt_r, "usr/local/sbin/chroma-charge.sh"))
+              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-charge.conf"))
+              print("ALL OFFLINE IMAGE ASSERTIONS PASSED")
+          finally:
+              for m in reversed(mounts):
+                  subprocess.run(["sudo", "umount", m], check=False)
+              subprocess.run(["sudo", "losetup", "-d", loop], check=False)
+          PYVER
+
       - name: 给 ChromaOS initrd 加固件（与 Zaviya initramfs 同一组早探测固件）
         run: |
           set -euxo pipefail
@@ -840,7 +1147,7 @@ jobs:
           ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
           ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
-          notes="FydeOS v23.1 VMware ARM64 + liuqin kit 内核 7.3.6 + device-xiaomi-liuqin，loopback 镜像。未上机验证。"
+          notes="v0.7.78 fix9: ARC 新 Mesa sidecar 路径修正 + card0=msm(226:2)；自编译静态 vsh 修复终端；session_manager 去 legacy 电源键；充电 PD 限流对齐与诊断。"
           # 先建 release（已存在就跳过），再逐个上传并重试：1.5 GB 的镜像偶尔会被
           # GitHub 网关 504 打断，一次失败不该让整步红（48583328624）。
           gh release view "${{ inputs.release_tag }}" >/dev/null 2>&1 \
