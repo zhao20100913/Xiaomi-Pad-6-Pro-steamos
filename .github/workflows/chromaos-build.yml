@@ -32,7 +32,7 @@ on:
       release_tag:
         description: "非空则发布 Release"
         required: false
-        default: "v0.7.78-chromaos-liuqin-fix9"
+        default: "v0.7.79-chromaos-liuqin-fix10"
       partlabel:
         description: "ABL 路线：镜像所在分区的 GPT PARTNAME（安装器建的是 lqr_<12位hex>）"
         required: false
@@ -903,7 +903,7 @@ jobs:
           sudo -E ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
             --out "$WORK/out" 2>&1 | tail -30
 
-      - name: fix9 离线验收（核对 STATE sidecar/新 Mesa 与 ROOT-A vsh/session_manager/DRI）
+      - name: fix10 离线验收（核对 ARC gpuservice/audio rc、蓝牙 btmanagerd、充电 /usr/sbin 及 fix9 成果）
         run: |
           set -euxo pipefail
           python3 - <<'PYVER'
@@ -986,9 +986,24 @@ jobs:
               assert paths.get("/dev/dri/card0") == (226, 2), paths
               assert paths.get("/dev/dri/renderD128") == (226, 128), paths
               assert "/dev/dri/renderD129" not in paths and "/dev/dri/renderD130" not in paths
-              assert os.path.isfile(os.path.join(mnt_r, "usr/local/sbin/chroma-charge.sh"))
-              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-charge.conf"))
-              print("ALL OFFLINE IMAGE ASSERTIONS PASSED")
+              # fix10 STATE ARC .rc overrides
+              gp_rc = open(os.path.join(mnt_s, "unencrypted/android/root_up/system/etc/init/gpuservice.rc")).read()
+              assert "    disabled" in gp_rc, "gpuservice.rc missing disabled"
+              au_rc = open(os.path.join(mnt_s, "unencrypted/android/vendor_up/etc/init/android.hardware.audio.service.rc")).read()
+              assert "interface android.hardware.audio@6.0::IDevicesFactory default" in au_rc
+              assert "interface android.hardware.audio.effect@6.0::IEffectsFactory default" in au_rc
+
+              # fix10 ROOT-A charge + bluetooth + diag
+              chg = os.path.join(mnt_r, "usr/sbin/chroma-charge.sh")
+              assert os.path.isfile(chg) and (os.stat(chg).st_mode & 0o111), f"missing/unexecutable {chg}"
+              assert not os.path.exists(os.path.join(mnt_r, "usr/local/sbin/chroma-charge.sh"))
+              chg_conf = open(os.path.join(mnt_r, "etc/init/chroma-charge.conf")).read()
+              assert "/usr/sbin/chroma-charge.sh" in chg_conf
+              bt = open(os.path.join(mnt_r, "etc/init/btmanagerd.conf")).read()
+              assert "/usr/bin/process_flex_bluetooth_overrides" not in bt, "flex bt override still in btmanagerd.conf"
+              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-fix10-diag.conf"))
+              assert not os.path.exists(os.path.join(mnt_r, "etc/init/chroma-fix9-diag.conf"))
+              print("ALL OFFLINE IMAGE ASSERTIONS PASSED (fix10)")
           finally:
               for m in reversed(mounts):
                   subprocess.run(["sudo", "umount", m], check=False)
@@ -1157,7 +1172,7 @@ jobs:
           ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
           ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
-          notes="v0.7.78 fix9: ARC 新 Mesa sidecar 路径修正 + card0=msm(226:2)；自编译静态 vsh 修复终端；session_manager 去 legacy 电源键；充电 PD 限流对齐与诊断。"
+          notes="v0.7.79 fix10: ARC 禁用内核缺 tracepoint 导致必崩的 gpuservice 并为音频 HAL rc 补 interface 声明；蓝牙去掉阻断 UART 适配器的 flex 覆盖脚本使 btmanagerd 正常启动；充电脚本移入 /usr/sbin 避开 /usr/local 挂载遮蔽并增强采集；新增 ARC logcat/props/tombstone 自动诊断。"
           # 先建 release（已存在就跳过），再逐个上传并重试：1.5 GB 的镜像偶尔会被
           # GitHub 网关 504 打断，一次失败不该让整步红（48583328624）。
           gh release view "${{ inputs.release_tag }}" >/dev/null 2>&1 \
