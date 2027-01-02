@@ -1,0 +1,3 @@
+# liuqin fix11: classic GLES RenderEngine avoids threaded SkiaGL EGLConfig placeholder abort.
+on early-init
+    setprop debug.renderengine.backend gles

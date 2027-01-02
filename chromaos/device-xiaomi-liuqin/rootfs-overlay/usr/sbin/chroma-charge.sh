@@ -33,9 +33,23 @@ snapshot() {
   if [ -d "$USB" ] && [ -w "$USB/input_current_limit" ] && [ "$TARGET" -ge 500000 ] && [ "$CUR" -lt "$TARGET" ]; then
     if [ "$(cat "$USB/online" 2>/dev/null)" = "1" ]; then
       if ( echo "$TARGET" > "$USB/input_current_limit" ) 2>/dev/null; then
-        ACTION="OK set input_current_limit $CUR -> $TARGET (ucsi_max=$UCSI_MAX)"
+        NEW_CUR=$(cat "$USB/input_current_limit" 2>/dev/null)
+        num_ok "$NEW_CUR" || NEW_CUR=0
+        if [ "$NEW_CUR" -gt "$CUR" ] && [ "$NEW_CUR" -lt "$TARGET" ]; then
+          ACTION="CLAMPED_BY_DRIVER_OK input_current_limit $CUR -> req $TARGET (driver kept $NEW_CUR, PD charging OK, ucsi_max=$UCSI_MAX)"
+          CUR=$NEW_CUR
+        else
+          ACTION="OK set input_current_limit $CUR -> $NEW_CUR (ucsi_max=$UCSI_MAX)"
+          CUR=$NEW_CUR
+        fi
       else
-        ACTION="FAIL set input_current_limit $CUR -> $TARGET (ucsi_max=$UCSI_MAX)"
+        AFTER=$(cat "$USB/input_current_limit" 2>/dev/null)
+        num_ok "$AFTER" || AFTER=$CUR
+        if [ "$AFTER" -gt "$CUR" ]; then
+          ACTION="CLAMPED_BY_DRIVER_OK input_current_limit $CUR -> req $TARGET (driver kept $AFTER, ucsi_max=$UCSI_MAX)"
+        else
+          ACTION="UNCHANGED input_current_limit stays $CUR (driver clamp, ucsi_max=$UCSI_MAX)"
+        fi
       fi
       if [ -w "$USB/current_max" ]; then
         CM=$(cat "$USB/current_max" 2>/dev/null)

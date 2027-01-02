@@ -32,7 +32,7 @@ on:
       release_tag:
         description: "非空则发布 Release"
         required: false
-        default: "v0.7.79-chromaos-liuqin-fix10"
+        default: "v0.7.80-chromaos-liuqin-fix11"
       partlabel:
         description: "ABL 路线：镜像所在分区的 GPT PARTNAME（安装器建的是 lqr_<12位hex>）"
         required: false
@@ -903,7 +903,7 @@ jobs:
           sudo -E ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
             --out "$WORK/out" 2>&1 | tail -30
 
-      - name: fix10 离线验收（核对 ARC gpuservice/audio rc、蓝牙 btmanagerd、充电 /usr/sbin 及 fix9 成果）
+      - name: fix11 离线验收（核对开发者模式、core_pattern 断链、蓝牙拉起、ARC gles/audio rc 及历史成果）
         run: |
           set -euxo pipefail
           python3 - <<'PYVER'
@@ -993,7 +993,7 @@ jobs:
               assert "interface android.hardware.audio@6.0::IDevicesFactory default" in au_rc
               assert "interface android.hardware.audio.effect@6.0::IEffectsFactory default" in au_rc
 
-              # fix10 ROOT-A charge + bluetooth + diag
+              # fix10 ROOT-A charge + bluetooth (kept)
               chg = os.path.join(mnt_r, "usr/sbin/chroma-charge.sh")
               assert os.path.isfile(chg) and (os.stat(chg).st_mode & 0o111), f"missing/unexecutable {chg}"
               assert not os.path.exists(os.path.join(mnt_r, "usr/local/sbin/chroma-charge.sh"))
@@ -1001,9 +1001,39 @@ jobs:
               assert "/usr/sbin/chroma-charge.sh" in chg_conf
               bt = open(os.path.join(mnt_r, "etc/init/btmanagerd.conf")).read()
               assert "/usr/bin/process_flex_bluetooth_overrides" not in bt, "flex bt override still in btmanagerd.conf"
-              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-fix10-diag.conf"))
+
+              # fix11 developer mode / APK sideloading
+              dm_sw = os.path.join(mnt_r, "usr/sbin/crossystem_mode-switch.sh")
+              assert os.path.isfile(dm_sw) and (os.stat(dm_sw).st_mode & 0o111), f"missing/unexecutable {dm_sw}"
+              chrome_dev = open(os.path.join(mnt_r, "etc/chrome_dev.conf")).read()
+              assert "system-developer-mode" in chrome_dev, "system-developer-mode missing from chrome_dev.conf"
+              assert "ArcAdbSideloading" in chrome_dev, "ArcAdbSideloading missing from chrome_dev.conf"
+
+              # fix11 break crash_reporter core_pattern positive feedback loop
+              for cr in ("crash-reporter.override", "crash-reporter-early-init.override", "chroma-crash-guard.conf"):
+                  assert os.path.isfile(os.path.join(mnt_r, "etc/init", cr)), f"missing /etc/init/{cr}"
+              cr_guard = open(os.path.join(mnt_r, "etc/init/chroma-crash-guard.conf")).read()
+              assert "echo core > /proc/sys/kernel/core_pattern" in cr_guard
+              cj = open(os.path.join(mnt_r, "etc/init/chroma-jobs.conf")).read()
+              assert "echo 1 > /proc/sys/kernel/print-fatal-signals" not in cj
+              assert "initctl start ui" not in cj
+
+              # fix11 bluetooth btadapterd bring-up
+              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-bt-adapter.conf"))
+              assert 'bluetooth-daemon.current' in bt and 'floss' in bt
+
+              # fix11 ARC graphics gles backend + audio rc + safe diag
+              asvc = os.path.join(mnt_s, "unencrypted/android/root_up/system/etc/init/audioserver.rc")
+              assert os.path.isfile(asvc) and "ioprio rt 4" not in open(asvc).read()
+              assert "ioprio rt 4" not in au_rc, "ioprio rt 4 still in vendor audio rc"
+              gfx_rc = open(os.path.join(mnt_s, "unencrypted/android/root_up/system/etc/init/chroma-graphics.rc")).read()
+              assert "debug.renderengine.backend gles" in gfx_rc
+              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-fix11-diag.conf"))
+              fix11d = open(os.path.join(mnt_r, "etc/init/chroma-fix11-diag.conf")).read()
+              assert "-U" in fix11d and "timeout -k 2" in fix11d
+              assert not os.path.exists(os.path.join(mnt_r, "etc/init/chroma-fix10-diag.conf")), "old fix10 diag still present"
               assert not os.path.exists(os.path.join(mnt_r, "etc/init/chroma-fix9-diag.conf"))
-              print("ALL OFFLINE IMAGE ASSERTIONS PASSED (fix10)")
+              print("ALL OFFLINE IMAGE ASSERTIONS PASSED (fix11)")
           finally:
               for m in reversed(mounts):
                   subprocess.run(["sudo", "umount", m], check=False)
@@ -1172,7 +1202,7 @@ jobs:
           ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
           ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
-          notes="v0.7.79 fix10: ARC 禁用内核缺 tracepoint 导致必崩的 gpuservice 并为音频 HAL rc 补 interface 声明；蓝牙去掉阻断 UART 适配器的 flex 覆盖脚本使 btmanagerd 正常启动；充电脚本移入 /usr/sbin 避开 /usr/local 挂载遮蔽并增强采集；新增 ARC logcat/props/tombstone 自动诊断。"
+          notes="v0.7.80 fix11: 开启 FydeOS 开发者模式（--enable-features=system-developer-mode,ArcAdbSideloading 及 /usr/sbin/crossystem_mode-switch.sh）；切断 crash_reporter core_pattern 管道与 print-fatal-signals 自维持崩溃风暴并清理历史 crash_dump64 堆积；蓝牙显式 Floss 并主动拉起 btadapterd（org.chromium.bluetooth）；ARC SurfaceFlinger 默认 gles RenderEngine、音频去掉 userns ioprio rt EPERM；重写带 -U 与 timeout -k 的安全诊断并回传 arc.log/bluetooth.log/upstart.log。"
           # 先建 release（已存在就跳过），再逐个上传并重试：1.5 GB 的镜像偶尔会被
           # GitHub 网关 504 打断，一次失败不该让整步红（48583328624）。
           gh release view "${{ inputs.release_tag }}" >/dev/null 2>&1 \

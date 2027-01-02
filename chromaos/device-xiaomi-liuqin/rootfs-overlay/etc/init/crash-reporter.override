@@ -1,0 +1,5 @@
+pre-start script
+  logger -t chroma "liuqin fix11: skip crash_reporter --init (keep core_pattern non-pipe)"
+  echo core > /proc/sys/kernel/core_pattern 2>/dev/null || true
+  exit 1
+end script

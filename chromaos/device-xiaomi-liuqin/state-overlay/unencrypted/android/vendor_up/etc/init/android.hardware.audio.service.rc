@@ -6,7 +6,6 @@ service vendor.audio-hal /vendor/bin/hw/android.hardware.audio.service
     capabilities BLOCK_SUSPEND SYS_NICE
     # setting RLIMIT_RTPRIO allows binder RT priority inheritance
     rlimit rtprio 10 10
-    ioprio rt 4
     task_profiles ProcessCapacityHigh HighPerformance
     interface android.hardware.audio@6.0::IDevicesFactory default
     interface android.hardware.audio.effect@6.0::IEffectsFactory default
