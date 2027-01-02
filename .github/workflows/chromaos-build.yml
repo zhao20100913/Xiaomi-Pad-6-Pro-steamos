@@ -1221,7 +1221,7 @@ jobs:
           ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
           ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
-          notes="v0.7.81 fix12: 给 libcros_gralloc.so 补上 msm backend 修复 allocator exit 234(-EINVAL)；切断 netd/allocator/SurfaceFlinger 三条 onrestart 连坐链，终止 ARC 每 5 秒全局重启；新增 MGMT 直连工具 chroma-bt-mgr.py 处理 hci0 unconfigured/无效 BD_ADDR 并稳定 Floss btadapterd；修复诊断中 /proc/$AP/ns/user 的 -d 判断错误，完整回传容器 logcat/getprop/SurfaceFlinger 与蓝牙 MGMT 状态。保留 fix11 的开发者模式、崩溃风暴治理、充电与图形成果。"
+          notes="v0.7.81 fix12: 给 libcros_gralloc.so 补上 msm backend 修复 allocator exit 234(-EINVAL)；切断 netd/allocator/SurfaceFlinger 三条 onrestart 连坐链，终止 ARC 每 5 秒全局重启；新增 MGMT 直连工具 chroma-bt-mgr.py 处理 hci0 unconfigured/无效 BD_ADDR 并稳定 Floss btadapterd；修复诊断中 /proc/<AP>/ns/user 的 -d 判断错误，完整回传容器 logcat/getprop/SurfaceFlinger 与蓝牙 MGMT 状态。保留 fix11 的开发者模式、崩溃风暴治理、充电与图形成果。"
           # 先建 release（已存在就跳过），再逐个上传并重试：1.5 GB 的镜像偶尔会被
           # GitHub 网关 504 打断，一次失败不该让整步红（48583328624）。
           gh release view "${{ inputs.release_tag }}" >/dev/null 2>&1 \
