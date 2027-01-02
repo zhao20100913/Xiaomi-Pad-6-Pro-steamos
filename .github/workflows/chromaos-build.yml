@@ -32,7 +32,7 @@ on:
       release_tag:
         description: "非空则发布 Release"
         required: false
-        default: "v0.7.81-chromaos-liuqin-fix12"
+        default: "v0.7.82-chromaos-liuqin-fix13"
       partlabel:
         description: "ABL 路线：镜像所在分区的 GPT PARTNAME（安装器建的是 lqr_<12位hex>）"
         required: false
@@ -903,7 +903,7 @@ jobs:
           sudo -E ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
             --out "$WORK/out" 2>&1 | tail -30
 
-      - name: fix12 离线验收（核对 gralloc msm patch、ARC 去连坐、蓝牙 MGMT 工具及历史成果）
+      - name: fix13 离线验收（核对宿主 BPF loader、ARC gralloc/去连坐、蓝牙不抢 socket 及历史成果）
         run: |
           set -euxo pipefail
           python3 - <<'PYVER'
@@ -1044,15 +1044,27 @@ jobs:
               bt_mgr = os.path.join(mnt_r, "usr/sbin/chroma-bt-mgr.py")
               assert os.path.isfile(bt_mgr) and (os.stat(bt_mgr).st_mode & 0o111), "missing/unexecutable chroma-bt-mgr.py"
               assert os.path.isfile(os.path.join(mnt_r, "usr/bin/python3.11"))
-              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-fix12-diag.conf"))
-              fix12d = open(os.path.join(mnt_r, "etc/init/chroma-fix12-diag.conf")).read()
-              assert "-U" in fix12d and "timeout -k 2" in fix12d and '[ -e "/proc/$AP/ns/user" ]' in fix12d
+              assert os.path.isfile(os.path.join(mnt_r, "etc/init/chroma-fix13-diag.conf"))
+              fix13d = open(os.path.join(mnt_r, "etc/init/chroma-fix13-diag.conf")).read()
+              assert "-U" in fix13d and "timeout -k 2" in fix13d and '[ -e "/proc/$AP/ns/user" ]' in fix13d
+              assert "python3.11.squash" in fix13d
+
+              # fix13: BPF loaded from host root (init_user_ns), not container userns
+              bpfrc = open(os.path.join(mnt_s, "unencrypted/android/root_up/system/etc/init/bpfloader.rc")).read()
+              assert "exec_start bpfloader_cheets" not in bpfrc
+              assert "disabled" in bpfrc
+              arc_bpf = open(os.path.join(mnt_r, "etc/init/chroma-arc-bpf.conf")).read()
+              assert "nsenter -t" in arc_bpf and "/system/bin/bpfloader" in arc_bpf
+
+              # fix13 BT: never power on controller, never initctl start btadapterd
+              bt_py = open(bt_mgr).read()
+              assert "hciconfig hci0 up" not in bt_py and "SET_POWERED, target_idx, b\"\\x01\"" not in bt_py
               bt_ad = open(os.path.join(mnt_r, "etc/init/chroma-bt-adapter.conf")).read()
               assert "MGR=/usr/sbin/chroma-bt-mgr.py" in bt_ad and '"$MGR" fix' in bt_ad and "python3.11.squash" in bt_ad
-              assert "python3.11.squash" in fix12d
-              for old_diag in ("chroma-fix9-diag.conf", "chroma-fix10-diag.conf", "chroma-fix11-diag.conf"):
+              assert "initctl start btadapterd" not in bt_ad
+              for old_diag in ("chroma-fix9-diag.conf", "chroma-fix10-diag.conf", "chroma-fix11-diag.conf", "chroma-fix12-diag.conf"):
                   assert not os.path.exists(os.path.join(mnt_r, "etc/init", old_diag)), f"old {old_diag} still present"
-              print("ALL OFFLINE IMAGE ASSERTIONS PASSED (fix12)")
+              print("ALL OFFLINE IMAGE ASSERTIONS PASSED (fix13)")
           finally:
               for m in reversed(mounts):
                   subprocess.run(["sudo", "umount", m], check=False)
@@ -1221,7 +1233,7 @@ jobs:
           ( cd "$WORK/out" && tar -cf - esp ) | zstd -T0 -19 -o "$rel/esp.tar.zst"
           cp "$GITHUB_WORKSPACE/docs/chromaos-release-readme.txt" "$rel/README.txt"
           ( cd "$rel" && sha256sum $(ls -1 | grep -v SHA256SUMS.txt) > SHA256SUMS.txt && cat SHA256SUMS.txt )
-          notes="v0.7.81 fix12: 给 libcros_gralloc.so 补上 msm backend 修复 allocator exit 234(-EINVAL)；切断 netd/allocator/SurfaceFlinger 三条 onrestart 连坐链，终止 ARC 每 5 秒全局重启；新增 MGMT 直连工具 chroma-bt-mgr.py 处理 hci0 unconfigured/无效 BD_ADDR 并稳定 Floss btadapterd；修复诊断中 /proc/<AP>/ns/user 的 -d 判断错误，完整回传容器 logcat/getprop/SurfaceFlinger 与蓝牙 MGMT 状态。保留 fix11 的开发者模式、崩溃风暴治理、充电与图形成果。"
+          notes="v0.7.82 fix13: 由宿主 root 在容器 mount+net namespace 内运行 bpfloader，解决容器 userns 下 bpf_create_map EPERM 导致 netd 缺 pinned BPF 程序而 5 秒重启、system_server 空等 INetd 无法 boot_completed 的问题（fix12 已修好 gralloc msm 与三条 onrestart 连坐，allocator/SF/zygote/audioserver 均已存活，SurfaceFlinger dumpsys 正常）；蓝牙改为只配置 BD_ADDR 并确保未上电，由 btmanagerd/btadapterd 通过 HCI_CHANNEL_USER 自行上电，去掉与 btmanagerd 抢 socket 的 initctl start btadapterd；新增 arc-bpf-loader.log 与蓝牙详细状态。"
           # 先建 release（已存在就跳过），再逐个上传并重试：1.5 GB 的镜像偶尔会被
           # GitHub 网关 504 打断，一次失败不该让整步红（48583328624）。
           gh release view "${{ inputs.release_tag }}" >/dev/null 2>&1 \

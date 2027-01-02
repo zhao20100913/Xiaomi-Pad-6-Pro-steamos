@@ -132,8 +132,20 @@ def read_lists(fd):
 def read_sysfs_addr():
     try:
         return open("/sys/class/bluetooth/hci0/address").read().strip()
-    except Exception as e:
-        return f"<err {e}>"
+    except Exception:
+        pass
+    # sysfs address node may be absent on some kernels; parse hciconfig instead.
+    try:
+        import subprocess
+        out = subprocess.run(["/usr/bin/hciconfig", "hci0"], capture_output=True, text=True, timeout=4).stdout
+        for line in out.splitlines():
+            if "BD Address:" in line:
+                a = line.split("BD Address:", 1)[1].split()[0].strip()
+                if len(a) == 17:
+                    return a.lower()
+    except Exception:
+        pass
+    return "<unavailable>"
 
 
 def derive_bdaddr():
@@ -167,41 +179,25 @@ def main():
         conf, unconf = read_lists(fd)
         if mode == "fix":
             addr = read_sysfs_addr()
-            need_fix = False
-            if unconf:
-                need_fix = True
-            if conf is not None and len(conf) == 0 and (unconf is None or not unconf):
-                # Index list empty: could still be unconfigured or setup-stuck.
-                need_fix = True
-            if addr in ("00:00:00:00:00:00", "<err [Errno 2] No such file or directory: '/sys/class/bluetooth/hci0/address'>"):
-                need_fix = True
-            if need_fix and (conf is None or len(conf) == 0):
-                target_idx = unconf[0] if unconf else 0
+            target_idx = unconf[0] if unconf else (conf[0] if conf else 0)
+            # fix13: btadapterd binds HCI_CHANNEL_USER(1), which kernel rejects with
+            # -EBUSY if controller is already HCI_UP and not HCI_AUTO_OFF. So NEVER
+            # power on here; instead ensure powered OFF, then assign BD_ADDR if needed.
+            stp, _, _ = do_cmd(fd, MGMT_OP_SET_POWERED, target_idx, b"\x00")
+            log(f"ensure SET_POWERED(0) idx={target_idx} status={stp}")
+            time.sleep(0.4)
+            need_addr = bool(unconf) or (conf is None or len(conf) == 0) or addr == "00:00:00:00:00:00"
+            if need_addr and (conf is None or len(conf) == 0):
                 bd = derive_bdaddr()
-                bd_hex = bd.replace(":", "")
-                # mgmt bdaddr on wire is little-endian (reversed from human string).
-                wire_bd = bytes.fromhex(bd_hex)[::-1]
-                log(f"trying SET_PUBLIC_ADDRESS index={target_idx} bd={bd} wire={wire_bd.hex()}")
+                wire_bd = bytes.fromhex(bd.replace(":", ""))[::-1]
+                log(f"trying SET_PUBLIC_ADDRESS idx={target_idx} bd={bd} wire={wire_bd.hex()}")
                 st, data, raw = do_cmd(fd, MGMT_OP_SET_PUBLIC_ADDRESS, target_idx, wire_bd)
-                log(f"SET_PUBLIC_ADDRESS status={st} raw={raw}")
+                log(f"SET_PUBLIC_ADDRESS status={st}")
                 if st != 0:
-                    log(f"fallback: hciconfig hci0 bdaddr {bd}")
+                    log(f"fallback hciconfig bdaddr only (NO up): {bd}")
                     os.system(f"/usr/bin/timeout -k 1 4 /usr/bin/hciconfig hci0 bdaddr {bd} 2>&1")
-                time.sleep(0.5)
-                log(f"after bdaddr: sysfs_addr={read_sysfs_addr()}")
-                conf2, unconf2 = read_lists(fd)
-                if conf2 is not None and target_idx in conf2:
-                    stp, _, rawp = do_cmd(fd, MGMT_OP_SET_POWERED, target_idx, b"\x01")
-                    log(f"SET_POWERED(1) status={stp} raw={rawp}")
-                    time.sleep(0.5)
-                else:
-                    log("target index still not in configured list; trying hciconfig up anyway")
-                    os.system("/usr/bin/timeout -k 1 4 /usr/bin/hciconfig hci0 up 2>&1")
-            else:
-                # Already configured: make sure powered on (non-fatal if policy handles it).
-                if conf:
-                    stp, _, _ = do_cmd(fd, MGMT_OP_SET_POWERED, conf[0], b"\x01")
-                    log(f"already configured idx={conf[0]}, SET_POWERED(1) status={stp}")
+                time.sleep(0.4)
+            log("left unpowered on purpose; btmanagerd/btadapterd will open USER channel to power on")
         final_conf, final_unconf = read_lists(fd)
         log(f"final lists conf={final_conf} unconf={final_unconf} sysfs_addr={read_sysfs_addr()}")
     finally:
