@@ -903,7 +903,7 @@ jobs:
           sudo -E ./compile.sh BOARD=xiaomi-liuqin TASK=verify --workspace "$CHROMA" \
             --out "$WORK/out" 2>&1 | tail -30
 
-      - name: fix11 离线验收（核对开发者模式、core_pattern 断链、蓝牙拉起、ARC gles/audio rc 及历史成果）
+      - name: fix12 离线验收（核对 gralloc msm patch、ARC 去连坐、蓝牙 MGMT 工具及历史成果）
         run: |
           set -euxo pipefail
           python3 - <<'PYVER'
@@ -1048,7 +1048,7 @@ jobs:
               fix12d = open(os.path.join(mnt_r, "etc/init/chroma-fix12-diag.conf")).read()
               assert "-U" in fix12d and "timeout -k 2" in fix12d and '[ -e "/proc/$AP/ns/user" ]' in fix12d
               bt_ad = open(os.path.join(mnt_r, "etc/init/chroma-bt-adapter.conf")).read()
-              assert "chroma-bt-mgr.py fix" in bt_ad and "python3.11.squash" in bt_ad
+              assert "MGR=/usr/sbin/chroma-bt-mgr.py" in bt_ad and '"$MGR" fix' in bt_ad and "python3.11.squash" in bt_ad
               assert "python3.11.squash" in fix12d
               for old_diag in ("chroma-fix9-diag.conf", "chroma-fix10-diag.conf", "chroma-fix11-diag.conf"):
                   assert not os.path.exists(os.path.join(mnt_r, "etc/init", old_diag)), f"old {old_diag} still present"
