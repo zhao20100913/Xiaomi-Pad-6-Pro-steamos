@@ -909,10 +909,19 @@ jobs:
           python3 - <<'PYVER'
           import glob, json, os, subprocess, tempfile
 
-          imgs = glob.glob("/mnt/chroma/out/**/fydeos.img", recursive=True)
-          assert imgs, "fydeos.img not found under /mnt/chroma/out"
-          img = imgs[0]
-          print("Verifying image:", img, "size=", os.path.getsize(img))
+          gzs = glob.glob("/mnt/chroma/out/**/fydeos.img.gz", recursive=True)
+          assert gzs, "fydeos.img.gz not found under /mnt/chroma/out"
+          gz = gzs[0]
+          img = tempfile.mktemp(prefix="fix9raw_", suffix=".img")
+          print("Decompressing sparsely:", gz, "->", img)
+          subprocess.run(
+              f"gzip -dc '{gz}' | sudo dd of='{img}' bs=4M conv=sparse status=none",
+              shell=True, check=True,
+          )
+          isz = os.path.getsize(img)
+          print("Verifying decompressed image size:", isz)
+          assert isz == 20 * 1024 ** 3, f"unexpected uncompressed size {isz}"
+          subprocess.run(["sudo", "chmod", "0644", img], check=True)
 
           loop = subprocess.check_output(
               ["sudo", "losetup", "--find", "--show", "--partscan", img], text=True
@@ -984,6 +993,7 @@ jobs:
               for m in reversed(mounts):
                   subprocess.run(["sudo", "umount", m], check=False)
               subprocess.run(["sudo", "losetup", "-d", loop], check=False)
+              subprocess.run(["sudo", "rm", "-f", img], check=False)
           PYVER
 
       - name: 给 ChromaOS initrd 加固件（与 Zaviya initramfs 同一组早探测固件）
